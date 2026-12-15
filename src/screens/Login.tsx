@@ -6,6 +6,7 @@ import { useStore } from "../lib/store.tsx";
 export function Login() {
   const { login, online } = useStore();
   const [setupNeeded, setSetupNeeded] = useState<boolean | null>(null);
+  const [codeRequired, setCodeRequired] = useState(false);
   const [setupCode, setSetupCode] = useState("");
   const [pin, setPin] = useState("");
   const [confirm, setConfirm] = useState<string | null>(null); // first PIN entry during setup
@@ -13,7 +14,10 @@ export function Login() {
   const [msg, setMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    api<{ setup_needed: boolean }>("/auth/status").then((r) => setSetupNeeded(r.setup_needed)).catch((e) => setMsg((e as Error).message));
+    api<{ setup_needed: boolean; setup_code_required: boolean }>("/auth/status").then((r) => {
+      setSetupNeeded(r.setup_needed);
+      setCodeRequired(r.setup_code_required);
+    }).catch((e) => setMsg((e as Error).message));
   }, []);
 
   async function submit(full: string) {
@@ -78,7 +82,7 @@ export function Login() {
         <p className="small muted" style={{ marginTop: 6 }}>{setupNeeded ? "First-time setup" : "6 digits"}</p>
       </div>
 
-      {setupNeeded && confirm === null && (
+      {setupNeeded && codeRequired && confirm === null && (
         <label className="field" style={{ width: "100%", maxWidth: 300 }}>
           Setup code (from your Supabase secrets)
           <input className="input" autoComplete="off" autoCapitalize="off" spellCheck={false} value={setupCode} onChange={(e) => setSetupCode(e.target.value)} />

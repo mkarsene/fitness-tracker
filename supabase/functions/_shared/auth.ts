@@ -75,20 +75,22 @@ async function guarded(check: (row: PinRow) => Promise<boolean>, onSuccess: (tx:
   if (failure) throw failure;
 }
 
-export async function authStatus(): Promise<{ setup_needed: boolean }> {
+/** Optional: when the SETUP_CODE secret is set, choosing the first PIN also needs that code. */
+const setupCodeSecret = () => Deno.env.get("SETUP_CODE")?.trim() || null;
+
+export async function authStatus(): Promise<{ setup_needed: boolean; setup_code_required: boolean }> {
   const [row] = await sql`select pin_hash is null as setup_needed from auth_pin where id = 1`;
-  return { setup_needed: row.setup_needed };
+  return { setup_needed: row.setup_needed, setup_code_required: !!setupCodeSecret() };
 }
 
 export async function setupPin(setupCode: string, pin: string, ua: string | null): Promise<string> {
-  const expected = Deno.env.get("SETUP_CODE");
-  if (!expected || expected.length < 12) throw new HttpError(500, "SETUP_CODE secret is not configured on the server.");
+  const expected = setupCodeSecret();
   if (!PIN_RE.test(pin)) throw new HttpError(400, "PIN must be exactly 6 digits.");
   let token = "";
   await guarded(
     (row) => {
       if (row.pin_hash) throw new HttpError(409, "PIN already set. Log in instead.");
-      return Promise.resolve(timingSafeEqual(setupCode, expected));
+      return Promise.resolve(expected ? timingSafeEqual(setupCode, expected) : true);
     },
     async (tx) => {
       const salt = crypto.getRandomValues(new Uint8Array(16));

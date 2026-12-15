@@ -27,9 +27,9 @@ const uuid = () => crypto.randomUUID();
 const mockRequests = () => fs.readFileSync(MOCK_LOG, "utf8").trim().split("\n").map((l) => JSON.parse(l));
 
 await test("status says setup needed", async () => {
-  assert.deepEqual((await call("/auth/status")).body, { setup_needed: true });
+  assert.deepEqual((await call("/auth/status")).body, { setup_needed: true, setup_code_required: !!SETUP_CODE });
 });
-await test("wrong setup code is rejected and counted", async () => {
+if (SETUP_CODE) await test("wrong setup code is rejected and counted", async () => {
   const r = await call("/auth/setup", { setup_code: "nope", pin: PIN });
   assert.equal(r.status, 401);
   assert.equal(r.body.attempts_left, 4);

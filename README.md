@@ -49,7 +49,7 @@ A personal, installable web app (PWA). Claude builds and adjusts your calistheni
 npm install
 npm run secrets:generate
 ```
-It prints `SETUP_CODE`, `CRON_SECRET`, `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY`. Nothing is sent anywhere.
+It prints `CRON_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and an optional `SETUP_CODE`. Nothing is sent anywhere.
 
 **4. Add them in GitHub:** repo → Settings → Secrets and variables → Actions.
 
@@ -58,7 +58,7 @@ It prints `SETUP_CODE`, `CRON_SECRET`, `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY
 | Secret | `SUPABASE_ACCESS_TOKEN` | Supabase personal access token |
 | Secret | `SUPABASE_DB_PASSWORD` | database password |
 | Secret | `ANTHROPIC_API_KEY` | from console.anthropic.com → API keys |
-| Secret | `SETUP_CODE` | from step 3 (you type it once on the phone) |
+| Secret (optional) | `SETUP_CODE` | from step 3. If set, choosing the first PIN also needs this code. Without it, whoever opens the app first chooses the PIN, so open it right after the first deploy. |
 | Secret | `CRON_SECRET` | from step 3 |
 | Secret | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` | from step 3 |
 | Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare token |
@@ -76,7 +76,7 @@ The jobs use a GitHub **environment** called `production` (created automatically
 **5. Merge to `main`** (or run the workflow by hand: Actions → CI / Deploy → Run workflow). Then open `https://<pages project>.pages.dev`.
 
 **6. First start on the phone**
-1. Enter the **setup code**, choose your 6-digit PIN, then enter it again.
+1. Choose your 6-digit PIN, then enter it again (plus the setup code, if you set `SETUP_CODE`).
 2. Answer the questionnaire → review Claude's plan → **Accept**.
 3. **Install:** iPhone: Safari → Share → *Add to Home Screen*. Android: Chrome → ⋮ → *Install app*.
 4. Open the installed app → Settings → **Turn on notifications** → *Send test*.

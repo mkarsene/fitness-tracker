@@ -19,7 +19,7 @@ function parse<T>(schema: z.ZodType<T>, body: unknown): T {
 }
 
 const Pin = z.object({ pin: z.string() });
-const Setup = z.object({ setup_code: z.string().max(200), pin: z.string() });
+const Setup = z.object({ setup_code: z.string().max(200).default(""), pin: z.string() });
 const ChangePin = z.object({ old_pin: z.string(), new_pin: z.string() });
 const Id = z.object({ id: z.number().int().positive() });
 const Note = z.object({ note: z.string().max(1000).optional() });

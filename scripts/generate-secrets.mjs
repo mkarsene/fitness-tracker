@@ -11,7 +11,7 @@ const ecdh = crypto.createECDH("prime256v1");
 ecdh.generateKeys();
 
 const out = {
-  SETUP_CODE: crypto.randomBytes(12).toString("hex"), // typed once on the phone to set your PIN
+  SETUP_CODE: crypto.randomBytes(12).toString("hex"), // optional: if set, needed once on the phone to set your PIN
   CRON_SECRET: crypto.randomBytes(32).toString("hex"),
   VAPID_PUBLIC_KEY: b64url(ecdh.getPublicKey()),
   VAPID_PRIVATE_KEY: b64url(ecdh.getPrivateKey()),
