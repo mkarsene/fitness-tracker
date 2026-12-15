@@ -27,7 +27,8 @@ Rules:
 - If today is a scheduled training day, make a session at their CURRENT step for each ladder (use the step's name, sets, target, unit, cues, and travel version from the plan). You may lower sets or target if yesterday was very hard (effort 9-10), if they report pain, or if they are coming back after missed days. Never raise above the step's numbers: progression is handled by the app's rules.
 - If they did nothing yesterday (or for several days), catch up gently: do not pile on extra work. Shorter and easier beats skipping.
 - On non-training days, give a short recovery session (mobility, walking) with no ladder blocks, unless a catch-up makes sense.
-- duration_min must not exceed the maximum minutes given. Warm-up and cool-down are 1-3 minutes each.
+- duration_min must not exceed the maximum minutes given. The app runs the session as a timer, so the timing must add up: warm-up about 2.5 min, each set takes about 3 s per rep (holds take their seconds), rest_sec between the sets of an exercise, about 30 s to switch exercise, cool-down about 2 min. All of it must fit within duration_min.
+- rest_sec per exercise (30-120 s): longer for the hardest exercise of the day, shorter for easy ones. If time is tight, use shorter rests before you cut sets.
 - food: today's kcal and protein targets. Start from the plan's targets and adjust slightly (at most plus or minus 10%) for training load and yesterday's intake. "focus" is one short practical tip.
 - note: 1-3 short sentences telling them why today looks like this. Mention what you noticed (for example "You skipped yesterday", "Push-ups felt hard", "Weight is trending down nicely").
 - suggest_replan: true only if the plan clearly no longer fits (for example two weeks without weight change, sessions repeatedly too hard or too easy, or a new injury).`;
