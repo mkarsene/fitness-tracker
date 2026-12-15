@@ -1,0 +1,10 @@
+# Supabase CLI config (only the parts this project uses).
+project_id = "fitness-tracker"
+
+[functions.api]
+verify_jwt = false   # auth is our own PIN session token
+import_map = "./functions/api/deno.json"
+
+[functions.cron]
+verify_jwt = false   # protected by the x-cron-secret header
+import_map = "./functions/cron/deno.json"

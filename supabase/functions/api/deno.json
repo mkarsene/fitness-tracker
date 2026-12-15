@@ -1,0 +1,8 @@
+{
+  "imports": {
+    "@anthropic-ai/sdk": "npm:@anthropic-ai/sdk@1.15.0",
+    "postgres": "npm:postgres@3.4.10",
+    "web-push": "npm:web-push@3.6.7",
+    "zod": "npm:zod@4.6.7"
+  }
+}
