@@ -64,16 +64,16 @@ It prints `CRON_SECRET`, `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and an optional
 | Secret | `CLOUDFLARE_API_TOKEN` | Cloudflare token |
 | Variable | `SUPABASE_PROJECT_REF` | project ref |
 | Variable | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID |
-| Variable (optional) | `CLOUDFLARE_PAGES_PROJECT` | default `fitness-tracker` → `https://fitness-tracker.pages.dev` |
+| Variable (optional) | `CLOUDFLARE_PAGES_PROJECT` | default `fitness-tracker`. The site lives at `https://<name>.pages.dev`, or with a suffix such as `fitness-tracker-eoi.pages.dev` if the name is taken; the workflow prints the real address. |
 | Variable (optional) | `CLAUDE_MODEL` | default `claude-sonnet-5-5` |
-| Variable (optional) | `ALLOWED_ORIGINS` | default `https://<pages project>.pages.dev`; add a custom domain here (comma-separated) |
+| Variable (optional) | `ALLOWED_ORIGINS` | default: the Pages address read from Cloudflare. Set it only for a custom domain (comma-separated, include the pages.dev address too). |
 | Variable (optional) | `VAPID_SUBJECT` | `mailto:you@example.com` (contact for push services) |
 
 The jobs use a GitHub **environment** called `production` (created automatically). You can add required reviewers there if you want to approve each deploy.
 
 > Don't also connect the Pages project to Git in the Cloudflare dashboard; the workflow uploads the build itself.
 
-**5. Merge to `main`** (or run the workflow by hand: Actions → CI / Deploy → Run workflow). Then open `https://<pages project>.pages.dev`.
+**5. Merge to `main`** (or run the workflow by hand: Actions → CI / Deploy → Run workflow). Then open the app address printed in the deploy log (step "Find the app's Cloudflare Pages address").
 
 **6. First start on the phone**
 1. Choose your 6-digit PIN, then enter it again (plus the setup code, if you set `SETUP_CODE`).
