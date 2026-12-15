@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Sheet, Spinner } from "../components/ui.tsx";
+import { Icons, Sheet, Spinner } from "../components/ui.tsx";
 import { api } from "../lib/api.ts";
 import { useStore } from "../lib/store.tsx";
 import type { Reminders, Snapshot } from "../lib/types.ts";
@@ -83,7 +83,10 @@ export function Settings({ onEditProfile }: { onEditProfile: () => void }) {
 
   return (
     <>
-      <h1>Settings</h1>
+      <div className="row">
+        <a className="btn small" href="#/you" aria-label="Back" style={{ width: 46, padding: 0 }}>{Icons.back(20)}</a>
+        <h1 style={{ fontSize: 28 }}>Settings</h1>
+      </div>
 
       <section className="card stack" aria-label="Reminders">
         <div className="between"><h2>Reminders</h2>{savedMsg && <span className="tiny muted">{savedMsg}</span>}</div>

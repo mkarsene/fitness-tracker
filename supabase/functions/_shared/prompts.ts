@@ -43,3 +43,13 @@ Rules:
 - "remaining_after": kcal and protein left for the rest of the day AFTER this suggested meal (it can be negative).
 - "rest_of_day": one or two sentences on how to fill the rest of the day.
 - Do not moralize. If they are over target, suggest the best realistic option.`;
+
+export const SCAN_SYSTEM = `${SHARED}
+
+Your task: the person just ate (or is about to eat) what is in the photo and/or text. Read it into a food log entry.
+Rules:
+- items: each food you can see with a realistic portion (grams or household measures) and estimated kcal and protein. Combine tiny extras (sauce, oil) into the main item.
+- kcal and protein_g: the totals.
+- title: 2-5 words, e.g. "Chicken, rice & salad".
+- tip: ONE short upbeat sentence (max 12 words) about the rest of today, using today's numbers. No lecturing.
+- confident: false if the photo is unclear, not food, or you are guessing heavily; then still give your best estimate.`;

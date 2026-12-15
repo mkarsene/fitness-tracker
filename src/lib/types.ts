@@ -30,6 +30,7 @@ export interface Snapshot {
   daily: DailyRow | null;
   reminders: Reminders;
   push: { vapid_public_key: string | null; subscriptions: number };
+  totals?: { workouts: number; meals: number; weigh_days: number };
   workouts: Workout[];
   weights: BodyWeight[];
   meals: Meal[];

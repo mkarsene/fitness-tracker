@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { estimateSessionSec } from "../../supabase/functions/_shared/logic.ts";
-import { Icons, Stepper } from "../components/ui.tsx";
+import { Flame, Icons, Ring, Stepper, toast } from "../components/ui.tsx";
+import { streak, XP } from "../lib/gamify.ts";
 import { beep, type CuePrefs, keepAwake, loadCuePrefs, saveCuePrefs, say, unlock, vibrate } from "../lib/cues.ts";
 import {
   advance, behindBySec, blocksFor, completeSet, elapsedSec, endEarly, fmtClock, type Mode, nudgeRest, pause,
@@ -30,7 +31,9 @@ function persist(s: SessionState | null) {
 const unitLabel = (u: "reps" | "seconds", n: number) => (u === "seconds" ? `${n} s` : `${n} reps`);
 
 export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: Mode; onClose: () => void }) {
-  const { today, save, progress } = useStore();
+  const { today, save, progress, snap } = useStore();
+  const [streakBefore] = useState(() => (snap ? streak(snap, today) : 0));
+  const [activeToday] = useState(() => !!snap && [...snap.workouts.filter((w) => !w.skipped && !w.deleted), ...snap.meals.filter((m) => !m.deleted), ...snap.weights.filter((w) => !w.deleted)].some((x) => x.date === today));
   const [s, setS] = useState<SessionState | null>(() => loadSavedSession(today));
   const [now, setNow] = useState(Date.now());
   const [prefs, setPrefs] = useState<CuePrefs>(loadCuePrefs);
@@ -144,6 +147,7 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
     });
     persist(null);
     setSaving(false);
+    toast(`+${XP.workout} XP`);
     onClose();
   }
 
@@ -156,37 +160,30 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
   // ---------- Start screen ----------
   if (!s) {
     return (
-      <div className="player">
+      <div className="player start">
         <div className="between">
-          <h2>Timed session</h2>
-          <button className="btn small" aria-label="Close" onClick={onClose}>{Icons.close(18)}</button>
+          <h2 style={{ fontSize: 26 }}>{plan.duration_min} min{mode === "travel" ? " · no equipment" : ""}</h2>
+          <button className="round" aria-label="Close" onClick={onClose}>{Icons.close(18)}</button>
         </div>
-        <div className="card tight stack" style={{ gap: 6 }}>
-          <div className="between small"><span className="muted">Planned</span><b>{fmtClock(planned)} of {plan.duration_min}:00</b></div>
-          {plan.warmup.length > 0 && <div className="small muted">Warm-up 2:30</div>}
+        <div className="card stack" style={{ gap: 10 }}>
           {blocks.map((b, i) => (
-            <div key={i} className="between small">
-              <span>{b.name}</span>
-              <span className="muted">{b.sets} × {unitLabel(b.unit, b.target)} · rest {b.rest_sec} s</span>
+            <div key={i} className="between">
+              <b>{b.name}</b>
+              <span className="pill" style={{ minHeight: 30, display: "inline-flex", alignItems: "center" }}>{b.sets} × {unitLabel(b.unit, b.target)}</span>
             </div>
           ))}
-          {plan.cooldown.length > 0 && <div className="small muted">Cool-down 2:00</div>}
+          <div className="tiny muted">Warm-up, rests and cool-down included · about {Math.round(planned / 60)} min</div>
         </div>
-        <div className="field">Cues
-          <div className="grid3">
-            <button className="chip" aria-pressed={prefs.beep} onClick={() => setPref("beep")}>Beeps</button>
-            <button className="chip" aria-pressed={prefs.vibrate} onClick={() => setPref("vibrate")}>Vibration</button>
-            <button className="chip" aria-pressed={prefs.voice} onClick={() => setPref("voice")}>Voice</button>
-          </div>
-          <span className="tiny muted">Vibration works on Android only. Keep the phone unmuted for sound. The screen stays on during the session.</span>
+        <div className="grid3">
+          <button className="chip" aria-pressed={prefs.beep} onClick={() => setPref("beep")}>Beeps</button>
+          <button className="chip" aria-pressed={prefs.vibrate} onClick={() => setPref("vibrate")}>Buzz</button>
+          <button className="chip" aria-pressed={prefs.voice} onClick={() => setPref("voice")}>Voice</button>
         </div>
-        <p className="tiny muted">If you fall behind, rests get shorter (never under 30 s) and, if needed, a last set is dropped so you finish on time.</p>
-        <button className="btn primary block" style={{ marginTop: "auto", minHeight: 56 }} onClick={start}>Start {mode === "travel" ? "no-equipment " : ""}session</button>
+        <button className="btn violet block" style={{ marginTop: "auto", minHeight: 64, fontSize: 21 }} onClick={start}>Let's go</button>
       </div>
     );
   }
 
-  // ---------- Running ----------
   const b = s.blocks[s.blockIdx];
   const used = elapsedSec(s, now);
   const behind = behindBySec(s, now);
@@ -195,103 +192,120 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
   const nb = nextSame ? b : s.blocks[s.blockIdx + 1];
   const paused = !!s.pausedAt;
 
-  return (
-    <div className="player" aria-live="polite">
-      <div className="stack" style={{ gap: 6 }}>
-        <div className="between small">
-          <span className="muted">{fmtClock(used)} / {fmtClock(s.allottedSec)}</span>
-          {s.phase !== "done" && (
-            <span style={{ color: behind > 30 ? "var(--warn)" : "var(--muted)" }}>
-              {behind > 30 ? `~${fmtClock(behind)} over` : `${fmtClock(Math.max(0, s.allottedSec - used))} left`}
-            </span>
-          )}
+  // ---------- Celebration ----------
+  if (s.phase === "done") {
+    const newStreak = activeToday ? streakBefore : streakBefore + 1;
+    const near = s.blocks.map((bk) => (bk.ladder_id && progress?.[bk.ladder_id] ? { name: bk.name, p: progress[bk.ladder_id], id: bk.ladder_id } : null))
+      .filter(Boolean).sort((x, y) => (x!.p.needed - x!.p.streak) - (y!.p.needed - y!.p.streak))[0];
+    const steps = near ? snap?.active?.plan.ladders.find((l) => l.id === near.id)?.steps.length ?? 0 : 0;
+    return (
+      <div className="player celebrate">
+        <div className="confetti" aria-hidden="true">
+          <i style={{ left: 40, top: 70, width: 14, height: 26, background: "var(--violet)", transform: "rotate(-25deg)" }} />
+          <i style={{ right: 50, top: 60, width: 18, height: 18, borderRadius: 99, background: "var(--coral)" }} />
+          <i style={{ right: 40, top: 190, width: 12, height: 24, background: "var(--text)", transform: "rotate(30deg)" }} />
+          <i style={{ left: 24, top: 230, width: 16, height: 16, borderRadius: 99, background: "#fff" }} />
         </div>
-        <div className="bar"><div style={{ width: `${Math.min(100, (used / s.allottedSec) * 100)}%`, background: behind > 30 ? "var(--warn)" : undefined }} /></div>
-        {s.notes.length > 0 && s.phase !== "done" && <div className="tiny" style={{ color: "var(--warn)" }}>{s.notes.at(-1)}</div>}
+        <div className="badge-big"><Flame size={80} /></div>
+        <h1 style={{ fontSize: 44, textAlign: "center", lineHeight: 1 }}>{newStreak}-day streak!</h1>
+        <div className="row">
+          <span style={{ background: "var(--text)", color: "var(--lime)", borderRadius: 999, padding: "8px 14px", font: "800 16px var(--display)" }}>+{XP.workout} XP</span>
+          <span style={{ background: "#fff", borderRadius: 999, padding: "8px 14px", fontWeight: 700 }}>{fmtClock(used)}</span>
+        </div>
+        {near && s.mode === "home" && (
+          <div className="card stack" style={{ width: "100%", gap: 10 }}>
+            <div className="between" style={{ fontWeight: 700 }}>
+              <span>{near.name}</span>
+              <span style={{ color: "var(--violet)" }}>{near.p.maxed ? "Top level!" : `${Math.max(1, near.p.needed - near.p.streak)} more to level up`}</span>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(1, steps)}, minmax(0, 1fr))`, gap: 6 }}>
+              {Array.from({ length: steps }, (_, i) => (
+                <i key={i} style={{ height: 12, borderRadius: 99, background: i < near.p.step_index ? "var(--violet)" : i === near.p.step_index ? `linear-gradient(90deg, var(--violet) ${(near.p.streak / Math.max(1, near.p.needed)) * 100}%, var(--violet-2) 0)` : "var(--violet-2)" }} />
+              ))}
+            </div>
+          </div>
+        )}
+        <div style={{ fontWeight: 800, marginTop: 4 }}>How did it feel?</div>
+        <div className="effort" role="group" aria-label="How did it feel">
+          {([["Easy", 4], ["Good", 6], ["Hard", 9]] as const).map(([l, v]) => <button key={l} aria-pressed={effort === v} onClick={() => setEffort(v)}>{l}</button>)}
+        </div>
+        <details style={{ width: "100%" }}>
+          <summary className="small" style={{ cursor: "pointer", fontWeight: 600 }}>Add a note</summary>
+          <textarea className="input" rows={2} style={{ marginTop: 8 }} placeholder="pain, form, anything" value={notes} onChange={(e) => setNotes(e.target.value)} />
+        </details>
+        <button className="btn primary block" style={{ marginTop: "auto" }} disabled={saving} onClick={finish}>{saving ? <span className="spinner" /> : "Nice!"}</button>
+        <button className="btn ghost" onClick={discard}>Discard</button>
+      </div>
+    );
+  }
+
+  // ---------- Running ----------
+  const cls = s.phase === "rest" ? "rest" : s.phase === "warmup" ? "warm" : s.phase === "cooldown" ? "cool" : "";
+  const total = s.phaseLengthSec ?? 0;
+  const ringVal = s.phaseLengthSec ? (left ?? 0) / total : 1;
+  const label = s.phase === "warmup" ? "WARM-UP" : s.phase === "cooldown" ? "COOL-DOWN" : s.phase === "rest" ? (nextSame ? "REST" : "NEXT UP") : `SET ${s.setIdx + 1} OF ${s.plannedSets[s.blockIdx]}`;
+  const heading = s.phase === "warmup" ? "Warm up" : s.phase === "cooldown" ? "Cool down" : s.phase === "rest" ? (nb?.name ?? "Cool down") : b.name;
+
+  return (
+    <div className={`player ${cls}`} aria-live="polite">
+      <div className="row">
+        <button className="round" aria-label="Pause and close" onClick={() => {
+          persist(pause(s, Date.now()));
+          onClose();
+        }}>{Icons.close(18)}</button>
+        <div className="segs" style={{ gridTemplateColumns: `repeat(${s.blocks.length}, minmax(0, 1fr))` }} aria-label={`Exercise ${s.blockIdx + 1} of ${s.blocks.length}`}>
+          {s.blocks.map((_, i) => <i key={i} className={i <= s.blockIdx && s.phase !== "warmup" ? "on" : ""} />)}
+        </div>
+        <span style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", color: behind > 30 ? "var(--sun)" : undefined }}>{fmtClock(Math.max(0, s.allottedSec - used))}</span>
+      </div>
+      {s.notes.length > 0 && behind > 0 && <div className="tiny center" style={{ color: "var(--sun)" }}>{s.notes.at(-1)}</div>}
+
+      <div className="center">
+        <div className="sub" style={{ fontSize: 14, fontWeight: 800, letterSpacing: ".08em" }}>{label}</div>
+        <h1 style={{ fontSize: 34, marginTop: 6 }}>{heading}</h1>
       </div>
 
-      {s.phase === "warmup" && (
-        <PhaseCard label="Warm-up" big={fmtClock(left ?? 0)}>
-          <ul className="small" style={{ margin: 0, paddingLeft: 18, color: "var(--text-2)" }}>{plan.warmup.map((w, i) => <li key={i}>{w}</li>)}</ul>
-          <button className="btn block" onClick={() => setS(advance(s, Date.now()))}>Skip warm-up</button>
-        </PhaseCard>
-      )}
+      <div className="ring-timer">
+        <Ring value={ringVal} color="var(--lime)" track="rgba(255,255,255,.2)" size={260} stroke={20} label={left != null ? `${left} seconds left` : `${b.target} reps`} />
+        <div className="num">
+          <div>
+            {s.phase === "work" && b.unit === "reps"
+              ? <><div className="countdown">{b.target}</div><div className="sub" style={{ fontWeight: 600 }}>reps</div></>
+              : <><div className="countdown">{left != null && left >= 60 ? fmtClock(left) : left}</div>{left != null && left < 60 && <div className="sub" style={{ fontWeight: 600 }}>seconds</div>}</>}
+          </div>
+        </div>
+      </div>
 
-      {s.phase === "work" && b.unit === "seconds" && (
-        <PhaseCard label={`${b.name} · set ${s.setIdx + 1} of ${s.plannedSets[s.blockIdx]}`} big={fmtClock(left ?? 0)} sub={`Hold ${b.target} s`} cues={b.cues}>
-          <button className="btn block" onClick={() => setS(completeSet(s, phaseElapsedSec(s, Date.now()), Date.now()))}>Stop early ({phaseElapsedSec(s, now)} s)</button>
-        </PhaseCard>
-      )}
+      <div className="center sub small">
+        {s.phase === "work" ? b.cues.slice(0, 2).join(" · ")
+          : s.phase === "rest" && nb ? `${nextSame ? `Set ${s.setIdx + 2}` : "Set 1"} · ${unitLabel(nb.unit, nb.target)}`
+          : s.phase === "warmup" ? plan.warmup.join(" · ")
+          : s.phase === "cooldown" ? plan.cooldown.join(" · ") : ""}
+      </div>
 
       {s.phase === "work" && b.unit === "reps" && (
-        <PhaseCard label={`${b.name} · set ${s.setIdx + 1} of ${s.plannedSets[s.blockIdx]}`} big={`${b.target}`} sub={`reps · ${fmtClock(phaseElapsedSec(s, now))}`} cues={b.cues}>
-          <div className="between"><label htmlFor="reps-done">Reps done</label><Stepper id="reps-done" value={reps} max={500} onChange={setReps} /></div>
-          <button className="btn primary block" style={{ minHeight: 56 }} onClick={() => setS(completeSet(s, reps, Date.now()))}>Done ✓</button>
-        </PhaseCard>
+        <div className="row" style={{ justifyContent: "center" }}><label htmlFor="reps-done" className="sub small">Reps done</label><Stepper id="reps-done" value={reps} max={500} onChange={setReps} /></div>
       )}
-
       {s.phase === "rest" && (
-        <PhaseCard label={nextSame ? "Rest" : "Next exercise"} big={fmtClock(left ?? 0)}
-          sub={nb ? `Next: ${nb.name} · set ${nextSame ? s.setIdx + 2 : 1} of ${nextSame ? s.plannedSets[s.blockIdx] : s.plannedSets[s.blockIdx + 1]} · ${unitLabel(nb.unit, nb.target)}` : undefined}>
-          <div className="row">
-            <button className="btn grow" onClick={() => setS(nudgeRest(s, -15))}>−15 s</button>
-            <button className="btn grow" onClick={() => setS(nudgeRest(s, 15))}>+15 s</button>
-          </div>
-          <button className="btn block" onClick={() => setS(advance(s, Date.now()))}>Skip rest</button>
-          <p className="tiny muted center">Last set: {s.logs[s.blockIdx].at(-1) ?? "–"} {b.unit === "seconds" ? "s" : "reps"}</p>
-        </PhaseCard>
-      )}
-
-      {s.phase === "cooldown" && (
-        <PhaseCard label="Cool-down" big={fmtClock(left ?? 0)}>
-          <ul className="small" style={{ margin: 0, paddingLeft: 18, color: "var(--text-2)" }}>{plan.cooldown.map((w, i) => <li key={i}>{w}</li>)}</ul>
-          <button className="btn block" onClick={() => setS(advance(s, Date.now()))}>Finish</button>
-        </PhaseCard>
-      )}
-
-      {s.phase === "done" && (
-        <div className="stack" style={{ gap: 12 }}>
-          <h2>Session done · {fmtClock(used)}</h2>
-          <div className="card tight">
-            {s.blocks.map((bk, i) => (
-              <div key={i} className="list-item">
-                <span>{bk.name}</span>
-                <span className="muted">{s.logs[i].length ? s.logs[i].join(" / ") + (bk.unit === "seconds" ? " s" : "") : "not done"}</span>
-              </div>
-            ))}
-          </div>
-          {s.notes.length > 0 && <p className="tiny muted">{s.notes.join(" ")}</p>}
-          <div className="between"><label htmlFor="eff">How hard did it feel? (1–10)</label><Stepper id="eff" value={effort} min={1} max={10} onChange={setEffort} /></div>
-          <label className="field">Notes (pain, form, anything)<textarea className="input" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
-          <button className="btn primary block" disabled={saving} onClick={finish}>{saving ? <span className="spinner" /> : "Save workout"}</button>
-          <button className="btn small" onClick={discard}>Discard</button>
+        <div className="row" style={{ justifyContent: "center" }}>
+          <button className="soft" onClick={() => setS(nudgeRest(s, -15))}>−15 s</button>
+          <button className="soft" onClick={() => setS(nudgeRest(s, 15))}>+15 s</button>
         </div>
       )}
 
-      {s.phase !== "done" && (
-        <div className="row" style={{ marginTop: "auto" }}>
-          <button className="btn grow" onClick={() => setS(paused ? resume(s, Date.now()) : pause(s, Date.now()))}>{paused ? "Resume" : "Pause"}</button>
-          <button className="btn grow" onClick={() => setS(endEarly(s, Date.now()))}>End session</button>
-          <button className="btn" aria-label="Pause and close" onClick={() => {
-            persist(pause(s, Date.now()));
-            onClose();
-          }}>{Icons.close(18)}</button>
-        </div>
-      )}
-    </div>
-  );
-}
-
-function PhaseCard({ label, big, sub, cues, children }: { label: string; big: string; sub?: string; cues?: string[]; children?: React.ReactNode }) {
-  return (
-    <section className="stack" style={{ gap: 14, alignItems: "stretch" }}>
-      <div className="center">
-        <div className="eyebrow">{label}</div>
-        <div className="countdown" role="timer">{big}</div>
-        {sub && <div className="small muted">{sub}</div>}
-        {cues && cues.length > 0 && <div className="tiny muted" style={{ marginTop: 6 }}>{cues.join(" · ")}</div>}
+      <div className="row" style={{ marginTop: "auto", gap: 12 }}>
+        <button className="round" style={{ width: 66, height: 66 }} aria-label={paused ? "Resume" : "Pause"} onClick={() => setS(paused ? resume(s, Date.now()) : pause(s, Date.now()))}>
+          {paused
+            ? <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="currentColor" /></svg>
+            : <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5" fill="currentColor" /><rect x="14" y="5" width="4" height="14" rx="1.5" fill="currentColor" /></svg>}
+        </button>
+        {s.phase === "work" && b.unit === "reps" && <button className="go" onClick={() => setS(completeSet(s, reps, Date.now()))}>Done</button>}
+        {s.phase === "work" && b.unit === "seconds" && <button className="go" onClick={() => setS(completeSet(s, phaseElapsedSec(s, Date.now()), Date.now()))}>Done early</button>}
+        {s.phase === "rest" && <button className="go" onClick={() => setS(advance(s, Date.now()))}>Skip rest</button>}
+        {s.phase === "warmup" && <button className="go" onClick={() => setS(advance(s, Date.now()))}>Skip warm-up</button>}
+        {s.phase === "cooldown" && <button className="go" onClick={() => setS(advance(s, Date.now()))}>Finish</button>}
       </div>
-      {children}
-    </section>
+      <button className="btn ghost small" style={{ color: "inherit", opacity: .8 }} onClick={() => setS(endEarly(s, Date.now()))}>End session</button>
+    </div>
   );
 }

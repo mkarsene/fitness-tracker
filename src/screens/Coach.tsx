@@ -5,7 +5,7 @@ import { useStore } from "../lib/store.tsx";
 interface Action { table: "workouts" | "weights" | "meals"; id: string; label: string }
 interface ChatMsg { id: number | string; role: "user" | "assistant"; content: string; meta?: { queries: number; summary: string; actions?: Action[] } | null }
 
-const SUGGESTIONS = ["How was my week?", "What's my weight trend?", "Log: 2 eggs and toast for breakfast", "Why haven't I levelled up yet?"];
+const SUGGESTIONS: [string, string][] = [["How's my week?", "sun"], ["What's for dinner?", "lime"], ["Why no level-up yet?", ""]];
 
 /** Minimal formatting: **bold** and line breaks. Text is rendered as text (never as HTML). */
 function Rich({ text }: { text: string }) {
@@ -81,30 +81,29 @@ export function Coach() {
 
   return (
     <>
-      <div className="between" style={{ alignItems: "flex-end" }}>
-        <div>
-          <h1>Coach</h1>
-          <div className="small muted">Ask Claude about your progress</div>
-        </div>
-        {msgs.length > 0 && <button className="btn small" disabled={busy} onClick={newChat}>New chat</button>}
+      <div className="row" style={{ gap: 12 }}>
+        <span className="spark" style={{ width: 46, height: 46 }}><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z" fill="currentColor" /></svg></span>
+        <div className="grow"><h1 style={{ fontSize: 26 }}>Coach</h1><div className="tiny" style={{ color: "#3F8F12", fontWeight: 700 }}>knows all your logs</div></div>
+        {msgs.length > 0 && <button className="btn small" disabled={busy} onClick={newChat}>New</button>}
       </div>
 
       <div className="stack" style={{ gap: 12, flex: 1 }} aria-live="polite">
         {loaded && msgs.length === 0 && !busy && (
-          <p className="small muted">Claude can look at all your logged workouts, weights, meals and plans to answer. Try one of these:</p>
+          <p className="muted">Ask anything, or just tell me what you ate or did. I'll log it.</p>
         )}
         {msgs.map((m) => m.role === "user"
           ? <div key={m.id} className="bubble user">{m.content}</div>
           : (
             <div key={m.id} className="stack" style={{ gap: 6, alignSelf: "flex-start", maxWidth: "88%" }}>
-              {m.meta?.summary && <div className="row tiny muted" style={{ gap: 6 }}><DbIcon />{m.meta.summary}</div>}
+              {m.meta?.summary && !m.meta?.actions?.length && <div className="row tiny muted" style={{ gap: 6 }}><DbIcon />{m.meta.summary}</div>}
               <div className="bubble bot"><Rich text={m.content} /></div>
               {m.meta?.actions?.map((a) => (
-                <div key={a.id} className="saved row small">
-                  <span className="grow" style={{ textDecoration: undone.has(a.id) ? "line-through" : undefined }}>
-                    {undone.has(a.id) ? "Removed" : "Saved"}: {a.label}
+                <div key={a.id} className="saved">
+                  <span className="ok"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg></span>
+                  <span className="grow small" style={{ textDecoration: undone.has(a.id) ? "line-through" : undefined }}>
+                    <b>{undone.has(a.id) ? "Removed" : "Logged"}</b> <span className="muted">· {a.label}</span>
                   </span>
-                  {!undone.has(a.id) && <button className="btn small" style={{ minHeight: 32 }} onClick={() => undo(a)}>Undo</button>}
+                  {!undone.has(a.id) && <button className="btn ghost small" style={{ color: "var(--violet)" }} onClick={() => undo(a)}>Undo</button>}
                 </div>
               ))}
             </div>
@@ -116,23 +115,23 @@ export function Coach() {
       </div>
 
       <div className="composer">
-        {msgs.length < 2 && (
+        {(
           <div className="row" style={{ gap: 6, overflowX: "auto", paddingBottom: 2 }}>
-            {SUGGESTIONS.map((s) => <button key={s} className="pill" disabled={busy || !online} onClick={() => send(s)}>{s}</button>)}
+            {SUGGESTIONS.map(([t, c]) => <button key={t} className={`pill ${c}`} disabled={busy || !online} onClick={() => send(t)}>{t}</button>)}
           </div>
         )}
         <form className="row" style={{ gap: 8 }} onSubmit={(e) => {
           e.preventDefault();
           void send(text);
         }}>
+          <a className="send coral" href="#/snap" aria-label="Snap food"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg></a>
           <label htmlFor="ask" className="sr-only">Message Claude</label>
-          <input id="ask" className="input grow" style={{ borderRadius: 24, paddingLeft: 16 }} placeholder="Ask, or log: “had a chicken salad”" autoComplete="off"
+          <input id="ask" className="input grow" style={{ borderRadius: 24, paddingLeft: 16 }} placeholder="Ask or log anything…" autoComplete="off"
             value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} disabled={!online} />
           <button type="submit" className="send" aria-label="Send" disabled={busy || !online || !text.trim()}>
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7" /></svg>
           </button>
         </form>
-        <p className="tiny center" style={{ color: "var(--faint)" }}>Claude can read your data and log meals, weight and workouts. General guidance, not medical advice.</p>
       </div>
     </>
   );

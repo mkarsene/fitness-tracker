@@ -103,6 +103,16 @@ function daily(sys, body) {
   };
 }
 
+const SCAN = {
+  title: "Chicken, rice & salad",
+  items: [
+    { food: "Chicken breast", amount: "150 g", kcal: 250, protein_g: 46 },
+    { food: "Rice", amount: "180 g", kcal: 230, protein_g: 5 },
+    { food: "Salad", amount: "1 bowl", kcal: 40, protein_g: 2 },
+  ],
+  kcal: 520, protein_g: 53, tip: "Great protein. Keep dinner light.", confident: true,
+};
+
 const MEAL = {
   seen: "Two eggs, a slice of bread and an apple.",
   answer: "Have both eggs scrambled with the bread (about 60 g) and add the apple. Add 150 g skyr if you have it for extra protein.",
@@ -159,6 +169,7 @@ http.createServer((req, res) => {
     let out;
     if (sys.includes("create or revise")) out = PLAN;
     else if (sys.includes("plan just TODAY")) out = daily(sys, body);
+    else if (sys.includes("Read it into a food log entry")) out = SCAN;
     else out = MEAL;
     if (invalidOnce) {
       invalidOnce = false;

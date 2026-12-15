@@ -4,7 +4,7 @@ import { z } from "zod";
 import { authStatus, changePin, login, logout, requireSession, setupPin } from "../_shared/auth.ts";
 import { bootstrap, saveLogs } from "../_shared/data.ts";
 import { sql } from "../_shared/db.ts";
-import { acceptPlan, dailyReview, generatePlan, mealAdvice, rejectPlan } from "../_shared/features.ts";
+import { acceptPlan, dailyReview, generatePlan, mealAdvice, mealScan, rejectPlan } from "../_shared/features.ts";
 import { corsHeaders, HttpError, json, readJson } from "../_shared/http.ts";
 import { sendPush } from "../_shared/push.ts";
 import { chat, chatHistory, clearChat, undoAction } from "../_shared/coach.ts";
@@ -99,6 +99,8 @@ async function route(req: Request, path: string): Promise<unknown> {
 
     case "POST /meal/advice":
       return await mealAdvice(parse(Advice, body));
+    case "POST /meal/scan":
+      return await mealScan(parse(Advice, body));
 
     case "POST /sync": {
       const b = parse(SyncBody, body);
