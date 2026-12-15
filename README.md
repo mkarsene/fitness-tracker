@@ -1,6 +1,6 @@
 # Fit: AI calisthenics & food coach
 
-A personal, installable web app (PWA). Claude builds and adjusts your calisthenics plan and meal plan, reviews every day, answers "what should I eat now?" from a photo, and chats with you about your progress. It can also log food, weight and workouts for you from chat.
+A personal, installable web app (PWA). **v2 design:** simple, visual and game-like. Three tabs (Home · big camera button · Coach), streaks, XP and levels, daily rings, and food logged by **snapping a photo**. Claude builds and adjusts your calisthenics plan and meal plan, reviews every day, answers "what should I eat now?" from a photo, and chats with you about your progress. It can also log food, weight and workouts for you from chat.
 
 - **Front end:** Vite + React + TypeScript, installable PWA, works offline (Dexie/IndexedDB + service worker). Hosted on **Cloudflare Pages**.
 - **Back end:** **Supabase** Postgres + two Edge Functions (`api`, `cron`). Every table has RLS on with no public policies, so only the Edge Functions can touch data.
@@ -19,7 +19,8 @@ A personal, installable web app (PWA). Claude builds and adjusts your calistheni
 | Training | Pull / push / legs / core "ladders" from beginner to advanced. Every step has a **no-equipment travel version**. Level-up rule: hit sets × target at your level on N sessions in a row (Claude sets N, usually 2). |
 | Daily review | Every morning (your review time, default 04:00), and when you open the app, Claude looks at yesterday and recent days and sets today's workout (20–30 min) and food targets, with a "why today looks like this" note. Falls back to the stored plan when offline or if Claude is unavailable. |
 | Plan updates | Weekly check-in (your chosen day) and a "Re-plan now" button. Claude proposes a new plan version; nothing changes until you accept. Levels you earned are kept. |
-| Food | Meal plan with amounts and swaps. "What should I eat now?": photo and/or text + your history → what to eat, how much, what's left today → "Save what I ate". Photos are resized on the phone and not stored. |
+| Food | **Snap first:** the camera opens live; Claude reads the plate (items, portions, kcal, protein, one tip) → **Log it**. Typing is the secondary option ("Type", or the Eat ring). Ask the Coach "What's for dinner?" for advice. Photos are resized on the phone and not stored. |
+| Game layer | XP (workout 120, meal 20, weigh-in 30), a level every 1,000 XP, a day streak, Move / Eat / Weigh rings, a celebration after each workout, skill badges, a 4-week activity grid. |
 | Coach chat | Ask about your progress. Claude reads your data with **read-only SQL** (a restricted `coach_reader` role that can't see the PIN or session tables and can't write). It can also **log meals, weight and workouts** through fixed, validated actions. Each one has an Undo button. |
 | Timed sessions | "Start timed session" runs the whole workout as a timer: warm-up, sets, rests, cool-down, all within the day's allotted minutes. Hold exercises count down; rep sets run until you tap Done and log your reps. Claude sets the rest time per exercise each day (±15 s during the session). If you fall behind, rests shrink (never under 30 s) and, if needed, a last set is dropped, with a note why. Beeps (last 3 s), vibration (Android), voice cues; the screen stays on; pause/resume; survives a reload. |
 | Tracking | Workouts (sets/reps, effort 1–10, notes, skip with reason), body weight, weight chart, streaks, skill-goal progress. |

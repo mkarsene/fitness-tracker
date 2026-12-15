@@ -19,25 +19,19 @@ export const Icons = {
   cloudOff: (s?: number) => icon(<><path d="M3 3l18 18" /><path d="M8 8a5 5 0 0 0-2 9h11" /><path d="M12 6a5 5 0 0 1 7 6" /></>, s),
 };
 
-export const TABS = [
-  { id: "today", label: "Today", icon: Icons.today },
-  { id: "progress", label: "Progress", icon: Icons.progress },
-  { id: "coach", label: "Coach", icon: Icons.coach },
-  { id: "food", label: "Food", icon: Icons.food },
-  { id: "log", label: "Log", icon: Icons.log },
-  { id: "settings", label: "Settings", icon: Icons.settings },
-] as const;
-export type Tab = (typeof TABS)[number]["id"];
+export const ROUTES = ["home", "snap", "coach", "you", "plan", "settings"] as const;
+export type Tab = (typeof ROUTES)[number];
 
 export function TabBar({ current }: { current: Tab }) {
   return (
     <nav className="tabs" aria-label="Main">
-      {TABS.map((t) => (
-        <a key={t.id} href={`#/${t.id}`} aria-current={current === t.id ? "page" : undefined}>
-          {t.icon()}
-          {t.label}
-        </a>
-      ))}
+      <a href="#/home" aria-current={current === "home" ? "page" : undefined}>
+        <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" fill="currentColor" /></svg>Home
+      </a>
+      <a href="#/snap" className="snap" aria-label="Snap your food">{Icons.camera(32)}</a>
+      <a href="#/coach" aria-current={current === "coach" ? "page" : undefined}>
+        <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill={current === "coach" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" /></svg>Coach
+      </a>
     </nav>
   );
 }
@@ -45,7 +39,8 @@ export function TabBar({ current }: { current: Tab }) {
 export function useHashTab(): Tab {
   const read = (): Tab => {
     const h = location.hash.replace(/^#\/?/, "");
-    return (TABS.find((t) => t.id === h)?.id ?? "today") as Tab;
+    const legacy: Record<string, Tab> = { today: "home", progress: "you", log: "you", food: "snap" };
+    return (ROUTES.find((t) => t === h) ?? legacy[h] ?? "home") as Tab;
   };
   const [tab, setTab] = useState<Tab>(read);
   useEffect(() => {
@@ -57,6 +52,46 @@ export function useHashTab(): Tab {
     return () => removeEventListener("hashchange", f);
   }, []);
   return tab;
+}
+
+/** Progress ring (0..1). */
+export function Ring({ value, color, track, size = 62, stroke = 9, label, children }: { value: number; color: string; track: string; size?: number; stroke?: number; label: string; children?: ReactNode }) {
+  const r = (size - stroke) / 2, c = 2 * Math.PI * r;
+  return (
+    <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} role="img" aria-label={label}>
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={track} strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke={color} strokeWidth={stroke} strokeLinecap="round"
+        strokeDasharray={c} strokeDashoffset={c * (1 - Math.max(0, Math.min(1, value)))} transform={`rotate(-90 ${size / 2} ${size / 2})`} style={{ transition: "stroke-dashoffset .5s" }} />
+      {children}
+    </svg>
+  );
+}
+
+export const Flame = ({ size = 22 }: { size?: number }) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2c1 4 5 6 5 11a5 5 0 0 1-10 0c0-2 1-3.5 2-4.5 0 2 1 3 2 3 0-3-1-6 1-9.5z" fill="var(--flame)" /></svg>
+);
+
+export const Spark = () => (
+  <span className="spark"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z" fill="currentColor" /></svg></span>
+);
+
+/** Brief "+20 XP" style toast. */
+let toastFn: (t: string) => void = () => {};
+export function toast(t: string) {
+  toastFn(t);
+}
+export function ToastHost() {
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    toastFn = (t) => {
+      setMsg(t);
+      clearTimeout(timer);
+      timer = setTimeout(() => setMsg(null), 1800);
+    };
+    return () => clearTimeout(timer);
+  }, []);
+  return msg ? <div className="toast" role="status">{msg}</div> : null;
 }
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -103,8 +138,8 @@ export function Stepper({ id, value, onChange, min = 0, max = 999, step = 1 }: {
 }
 
 export function StatusBanner({ online, pending, syncing, error }: { online: boolean; pending: number; syncing: boolean; error: string | null }) {
-  if (!online) return <div className="banner info row">{Icons.cloudOff(16)} Offline. {pending ? `${pending} change${pending > 1 ? "s" : ""} will sync later.` : "Everything you log is saved on this phone."}</div>;
+  if (!online) return <div className="banner info row">{Icons.cloudOff(16)} Offline{pending ? ` · ${pending} to sync` : " · saved on this phone"}</div>;
   if (error) return <div className="banner error">{error}</div>;
-  if (pending && !syncing) return <div className="banner info">{pending} change{pending > 1 ? "s" : ""} waiting to sync…</div>;
+  if (pending && !syncing) return <div className="banner info">Syncing {pending}…</div>;
   return null;
 }

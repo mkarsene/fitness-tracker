@@ -113,6 +113,16 @@ export const MealAdvice = z.object({
   rest_of_day: z.string(),
 });
 
+/** "What's on my plate?": Claude reads a food photo (and/or text) into loggable items. */
+export const MealScan = z.object({
+  title: z.string(), // short, e.g. "Chicken, rice & salad"
+  items: z.array(z.object({ food: z.string(), amount: z.string(), kcal: int(), protein_g: int() })),
+  kcal: int(),
+  protein_g: int(),
+  tip: z.string(), // one short, upbeat sentence
+  confident: z.boolean(), // false if the photo is unclear or not food
+});
+
 // ---------- Logs (what the phone syncs) ----------
 export const WorkoutEntry = z.object({
   ladder_id: z.string().nullable(),
@@ -211,6 +221,7 @@ export type LadderStep = z.infer<typeof LadderStep>;
 export type DailyPlan = z.infer<typeof DailyPlan>;
 export type DailyBlock = z.infer<typeof DailyBlock>;
 export type MealAdvice = z.infer<typeof MealAdvice>;
+export type MealScan = z.infer<typeof MealScan>;
 export type Workout = z.infer<typeof Workout>;
 export type WorkoutEntry = z.infer<typeof WorkoutEntry>;
 export type BodyWeight = z.infer<typeof BodyWeight>;

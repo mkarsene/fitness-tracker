@@ -3,8 +3,8 @@ import { askJson } from "./claude.ts";
 import { sql } from "./db.ts";
 import { HttpError } from "./http.ts";
 import { addDays, fallbackDaily, localDate, localTime, sum, weekday } from "./logic.ts";
-import { DAILY_SYSTEM, MEAL_SYSTEM, PLAN_SYSTEM } from "./prompts.ts";
-import { checkDaily, checkPlan, DailyPlan, MealAdvice, type MealType, PlanResponse } from "./schemas.ts";
+import { DAILY_SYSTEM, MEAL_SYSTEM, PLAN_SYSTEM, SCAN_SYSTEM } from "./prompts.ts";
+import { checkDaily, checkPlan, DailyPlan, MealAdvice, MealScan, type MealType, PlanResponse } from "./schemas.ts";
 import type { z } from "zod";
 import { getDaily, getPlan, getProfile, type PlanRow, progressFor, recentLogs } from "./data.ts";
 
@@ -190,4 +190,24 @@ export async function mealAdvice(input: { meal_type: z.infer<typeof MealType>; t
   ].join("\n\n")));
 
   return await askJson({ kind: "meal", system: MEAL_SYSTEM, content, schema: MealAdvice, effort: "low", maxTokens: 6000 });
+}
+
+// ---------- Plate scan ----------
+export async function mealScan(input: { meal_type: z.infer<typeof MealType>; text: string; image?: { data: string; media_type: string } | null }) {
+  const profile = await requireProfile();
+  const today = localDate(profile.timezone);
+  const [active, daily, logs] = await Promise.all([getPlan("active"), getDaily(today), recentLogs(1, today)]);
+  const targets = daily?.plan.food ?? (active ? { kcal: active.plan.targets.kcal, protein_g: active.plan.targets.protein_g } : null);
+  const eaten = logs.meals.filter((m) => m.date === today);
+  const content: Anthropic.Beta.BetaContentBlockParam[] = [];
+  if (input.image) {
+    content.push({ type: "image", source: { type: "base64", media_type: input.image.media_type as "image/jpeg", data: input.image.data } });
+  }
+  content.push(text([
+    `Meal: ${input.meal_type}. ${input.text ? `They say: ${input.text}` : "(photo only)"}`,
+    `Country: ${profile.answers.country}.`,
+    `Today's targets: ${j(targets)}. Already eaten today: ${sum(eaten, (m) => m.kcal)} kcal, ${sum(eaten, (m) => m.protein_g)} g protein.`,
+    "Read this meal.",
+  ].join("\n")));
+  return await askJson({ kind: "meal", system: SCAN_SYSTEM, content, schema: MealScan, effort: "low", maxTokens: 4000 });
 }

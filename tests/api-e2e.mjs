@@ -168,6 +168,18 @@ await test("meal advice sends the photo and history to Claude", async () => {
   assert.match(content[1].text, /Eaten so far today \(450 kcal, 30 g protein\)/);
   assert.match(content[1].text, /avoids pork/);
 });
+await test("plate scan reads a photo into a loggable meal", async () => {
+  const jpeg = Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex").toString("base64");
+  const r = await call("/meal/scan", { meal_type: "lunch", text: "", image: { media_type: "image/jpeg", data: jpeg } });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(r.body.kcal, 520);
+  assert.equal(r.body.items.length, 3);
+  const req = mockRequests().at(-1);
+  assert.equal(req.body.messages[0].content[0].type, "image");
+  assert.match(req.body.messages[0].content[1].text, /Already eaten today/);
+  const b = await call("/bootstrap");
+  assert.ok(b.body.totals && typeof b.body.totals.meals === "number", "bootstrap has XP totals");
+});
 await test("meal advice needs a photo or text", async () => {
   assert.equal((await call("/meal/advice", { meal_type: "lunch", text: " " })).status, 400);
 });

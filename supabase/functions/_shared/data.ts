@@ -79,13 +79,18 @@ export async function bootstrap() {
   const profile = await getProfile();
   const tz = profile?.timezone ?? "UTC";
   const today = localDate(tz);
-  const [active, proposed, settings, logs, daily, subs] = await Promise.all([
+  const [active, proposed, settings, logs, daily, subs, totals] = await Promise.all([
     getPlan("active"),
     getPlan("proposed"),
     getSettings(),
     recentLogs(120, today),
     getDaily(today),
     sql`select count(*)::int as n from push_subscriptions`,
+    // All-time counts for XP (the phone adds anything not synced yet).
+    sql`select
+      (select count(*)::int from workouts where not deleted and not skipped) as workouts,
+      (select count(*)::int from meals where not deleted) as meals,
+      (select count(distinct date)::int from body_weights where not deleted) as weigh_days`,
   ]);
   return {
     today,
@@ -95,6 +100,7 @@ export async function bootstrap() {
     progress: await progressFor(active, tz),
     daily,
     reminders: settings.reminders,
+    totals: totals[0],
     push: { vapid_public_key: Deno.env.get("VAPID_PUBLIC_KEY") ?? null, subscriptions: subs[0].n },
     ...logs,
     server_time: new Date().toISOString(),
