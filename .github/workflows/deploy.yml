@@ -22,8 +22,8 @@ jobs:
     name: Type-check, test, build
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -52,8 +52,8 @@ jobs:
         options: >-
           --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
       - uses: denoland/setup-deno@v2
@@ -74,7 +74,7 @@ jobs:
       PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
       SUPABASE_YES: "true"   # non-interactive: confirm hosted changes
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: supabase/setup-cli@v1
         with:
           version: 3.4.0
@@ -89,6 +89,29 @@ jobs:
         run: supabase link --project-ref "$PROJECT_REF" --yes
       - name: Apply database migrations
         run: supabase db push --remote --password "$SUPABASE_DB_PASSWORD" --yes
+      - name: Find the app's Cloudflare Pages address
+        # Cloudflare adds a suffix when a *.pages.dev name is taken (e.g. fitness-tracker-eoi),
+        # so read the real address instead of guessing. Creates the project on the first run.
+        id: pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          PAGES_PROJECT: ${{ vars.CLOUDFLARE_PAGES_PROJECT || 'fitness-tracker' }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::error::Missing CLOUDFLARE_API_TOKEN (secret) or CLOUDFLARE_ACCOUNT_ID (variable)"; exit 1
+          fi
+          api="https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects"
+          auth="Authorization: Bearer ${CLOUDFLARE_API_TOKEN}"
+          sub=$(curl -sS -H "$auth" "$api/$PAGES_PROJECT" | jq -r '.result.subdomain // empty')
+          if [ -z "$sub" ]; then
+            curl -sS -X POST -H "$auth" -H "Content-Type: application/json" \
+              --data "$(jq -n --arg n "$PAGES_PROJECT" '{name: $n, production_branch: "main"}')" "$api" > /dev/null
+            sub=$(curl -sS -H "$auth" "$api/$PAGES_PROJECT" | jq -r '.result.subdomain // empty')
+          fi
+          if [ -z "$sub" ]; then echo "::error::Could not read the Pages project's address from Cloudflare"; exit 1; fi
+          echo "App address: https://$sub"
+          echo "origin=https://$sub" >> "$GITHUB_OUTPUT"
       - name: Sync Edge Function secrets
         # Only secrets you have added to GitHub are sent; others stay as they are in Supabase.
         env:
@@ -99,7 +122,7 @@ jobs:
           VAPID_PRIVATE_KEY: ${{ secrets.VAPID_PRIVATE_KEY }}
           VAPID_SUBJECT: ${{ vars.VAPID_SUBJECT }}
           CLAUDE_MODEL: ${{ vars.CLAUDE_MODEL }}
-          ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS || format('https://{0}.pages.dev', vars.CLOUDFLARE_PAGES_PROJECT || 'fitness-tracker') }}
+          ALLOWED_ORIGINS: ${{ vars.ALLOWED_ORIGINS || steps.pages.outputs.origin }}
         run: |
           umask 077
           f=$(mktemp)
@@ -141,8 +164,8 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
