@@ -149,3 +149,8 @@ textarea.input { resize: vertical; min-height: 80px; line-height: 1.4; }
 @media (prefers-reduced-motion: reduce) { .dots i { animation: none; } }
 .tabs { grid-template-columns: repeat(6, minmax(0, 1fr)); padding-left: 2px; padding-right: 2px; }
 .saved { background: #1B2621; border: 1px solid #2C3A31; border-radius: 12px; padding: 6px 6px 6px 12px; color: var(--text-2); }
+
+/* Timed session player */
+.player { position: fixed; inset: 0; z-index: 30; background: var(--bg); display: flex; flex-direction: column; gap: 18px; overflow-y: auto;
+  padding: calc(16px + env(safe-area-inset-top)) 16px calc(16px + env(safe-area-inset-bottom)); max-width: 560px; margin: 0 auto; }
+.countdown { font: 700 88px/1 var(--display); letter-spacing: -2px; margin: 10px 0 6px; font-variant-numeric: tabular-nums; }

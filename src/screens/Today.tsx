@@ -4,6 +4,7 @@ import { useStore } from "../lib/store.tsx";
 import type { DailyBlock, Workout, WorkoutEntry } from "../lib/types.ts";
 import { fmt, nowIso, prettyDate, uuid } from "../lib/util.ts";
 import { PlanReview } from "./PlanReview.tsx";
+import { loadSavedSession, SessionPlayer } from "./SessionPlayer.tsx";
 
 type Mode = "home" | "travel";
 const TAG: Record<string, string> = { pull: "PULL", push: "PUSH", legs: "LEGS", core: "CORE" };
@@ -19,6 +20,7 @@ export function Today() {
   const [reviewing, setReviewing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [skipOpen, setSkipOpen] = useState(false);
+  const [playing, setPlaying] = useState(false);
 
   const todays = useMemo(() => snap?.workouts.filter((w) => w.date === today && !w.deleted) ?? [], [snap, today]);
   const existing = todays.find((w) => !w.skipped && w.mode === mode) ?? null;
@@ -121,10 +123,13 @@ export function Today() {
 
       <div className="row">
         {plan.blocks.length > 0
-          ? <button className="btn primary grow" onClick={() => setLogging(true)}>{existing ? "Continue logging" : "Start workout"}</button>
+          ? <button className="btn primary grow" onClick={() => setPlaying(true)}>{loadSavedSession(today) ? "Resume session" : existing ? "Start another session" : "Start timed session"}</button>
           : <button className="btn primary grow" disabled={!!existing} onClick={() => save("workouts", { id: uuid(), date: today, mode, skipped: false, effort: 3, duration_min: plan.duration_min, notes: "Recovery done", entries: [], updated_at: nowIso(), deleted: false })}>{existing ? "Done ✓" : "Mark recovery done"}</button>}
         {!existing && !skipped && <button className="btn" onClick={() => setSkipOpen(true)}>Skip</button>}
       </div>
+      {plan.blocks.length > 0 && (
+        <button className="btn small" onClick={() => setLogging(true)}>{existing ? "Edit logged sets" : "Log sets without the timer"}</button>
+      )}
       {mode === "home" && plan.blocks.length > 0 && <p className="tiny muted">Level up: hit every set at the level's target {ladders[0]?.steps[0]?.advance_after_sessions ?? 2} sessions in a row. No-equipment sessions don't count toward levels.</p>}
 
       <a href="#/food" className="card tight" style={{ textDecoration: "none", color: "inherit" }}>
@@ -133,6 +138,7 @@ export function Today() {
         <p className="tiny muted" style={{ marginTop: 8 }}>{plan.food.focus}</p>
       </a>
 
+      {playing && <SessionPlayer plan={plan} mode={mode} onClose={() => setPlaying(false)} />}
       {logging && <Logger blocks={plan.blocks} mode={mode} existing={existing} onClose={() => setLogging(false)} />}
       {reviewing && snap.proposed && <Sheet title="Review plan" onClose={() => setReviewing(false)}><PlanReview row={snap.proposed} onClose={() => setReviewing(false)} /></Sheet>}
       {skipOpen && <SkipSheet onSkip={skip} onClose={() => setSkipOpen(false)} />}

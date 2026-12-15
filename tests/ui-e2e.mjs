@@ -80,12 +80,52 @@ await page.getByText("Towel door hang").first().waitFor();
 await shot("today-travel");
 ok("No-equipment switch shows travel versions");
 await page.getByRole("button", { name: "Home" }).click();
-await page.getByRole("button", { name: /Start workout/ }).click();
+// Timed session: start, watch a countdown tick, go through every set, save.
+await page.getByRole("button", { name: "Start timed session" }).click();
+await page.getByText(/^Planned$/).waitFor();
+await shot("session-start");
+await page.getByRole("button", { name: "Start session" }).click();
+const timer = page.getByRole("timer");
+const t1 = await timer.innerText();
+await page.waitForTimeout(2200);
+if ((await timer.innerText()) === t1) throw new Error("warm-up countdown did not move");
+await page.getByRole("button", { name: "Skip warm-up" }).click();
+await page.getByText(/set 1 of/).waitFor();
+await shot("session-hold");
+for (let i = 0; i < 30; i++) {
+  if (await page.getByRole("heading", { name: /Session done/ }).isVisible()) break;
+  const done = page.getByRole("button", { name: "Done ✓" });
+  const stop = page.getByRole("button", { name: /Stop early/ });
+  const skipRest = page.getByRole("button", { name: "Skip rest" });
+  const finish = page.getByRole("button", { name: "Finish" });
+  if (await done.isVisible()) {
+    if (i === 3) await shot("session-reps");
+    await done.click();
+  } else if (await stop.isVisible()) {
+    await page.waitForTimeout(1100);
+    await stop.click();
+  } else if (await skipRest.isVisible()) {
+    if (i === 1) await shot("session-rest");
+    await skipRest.click();
+  } else if (await finish.isVisible()) await finish.click();
+  await page.waitForTimeout(150);
+}
+await page.getByRole("heading", { name: /Session done/ }).waitFor();
+await shot("session-done");
+await page.getByRole("button", { name: "Save workout" }).click();
+await page.getByRole("heading", { name: "Today" }).waitFor();
+await page.getByText(/of 4 done/).waitFor();
+const sets = execSync(`psql -tA -h 127.0.0.1 -p 54329 -U postgres -d fitness -c "select sum(jsonb_array_length(e->'sets')) from workouts, jsonb_array_elements(entries) e where not deleted"`).toString().trim();
+if (Number(sets) < 8) throw new Error("expected the timed session's sets to be saved, got " + sets);
+ok(`timed session: countdowns, rests, ${sets} sets saved`);
+
+// Manual logging still works.
+await page.getByRole("button", { name: /Edit logged sets|Log sets without the timer/ }).click();
 await page.getByRole("dialog", { name: "Log workout" }).waitFor();
 await shot("logger");
 await page.getByRole("button", { name: "Save workout" }).click();
-await page.getByText(/4 of 4 done/).waitFor();
-ok("workout logged");
+await page.getByText(/of 4 done/).waitFor();
+ok("manual set logging");
 await shot("today-done");
 
 // Food

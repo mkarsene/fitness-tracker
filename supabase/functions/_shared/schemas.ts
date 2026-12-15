@@ -2,6 +2,7 @@
 // Claude's structured output is generated from these and validated again
 // against them (plus the sanity checks below) before anything is saved.
 import { z } from "zod";
+import { estimateSessionSec } from "./logic.ts";
 
 const int = () => z.number().int();
 export const Unit = z.enum(["reps", "seconds"]);
@@ -250,6 +251,11 @@ export function checkPlan(p: Plan, sessionMinutes: number): string | null {
 export function checkDaily(d: DailyPlan, plan: Plan, maxMinutes: number): string | null {
   const errs: string[] = [];
   if (d.duration_min > maxMinutes) errs.push(`duration_min must be <= ${maxMinutes}`);
+  const est = estimateSessionSec(d);
+  if (d.blocks.length && est > d.duration_min * 60 + 60) {
+    errs.push(`the session takes about ${Math.round(est / 60)} min (warm-up 2.5 min, ~3 s per rep, holds at their seconds, rest_sec between sets, 30 s to switch exercise, cool-down 2 min) but duration_min is ${d.duration_min}: shorten rests or remove sets`);
+  }
+  for (const b of d.blocks) if (b.rest_sec < 20 || b.rest_sec > 180) errs.push(`block ${b.name} rest_sec must be 20-180`);
   if (d.session_type === "training" && d.blocks.length === 0) errs.push("training day needs blocks");
   for (const b of d.blocks) {
     if (b.ladder_id && !plan.ladders.some((l) => l.id === b.ladder_id)) errs.push(`unknown ladder_id ${b.ladder_id}`);

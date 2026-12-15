@@ -80,6 +80,33 @@ export function computeProgress(
   return out;
 }
 
+// ---------- Session timing (shared by the server checks, the fallback plan and the phone's timer) ----------
+export const SEC_PER_REP = 3; // rough time per rep, used for planning
+export const WARMUP_SEC = 150;
+export const COOLDOWN_SEC = 120;
+export const SWITCH_SEC = 30; // moving from one exercise to the next
+export const MIN_REST_SEC = 30;
+
+type TimedBlock = { sets: number; target: number; unit: "reps" | "seconds"; rest_sec: number };
+export const workSec = (b: { target: number; unit: "reps" | "seconds" }) => (b.unit === "seconds" ? b.target : b.target * SEC_PER_REP);
+
+/** Planned length of a session in seconds: warm-up + sets + rests between sets + switches + cool-down. */
+export function estimateSessionSec(d: { warmup: string[]; cooldown: string[]; blocks: TimedBlock[] }): number {
+  let t = (d.warmup.length ? WARMUP_SEC : 0) + (d.cooldown.length ? COOLDOWN_SEC : 0);
+  d.blocks.forEach((b, i) => {
+    t += b.sets * workSec(b) + Math.max(0, b.sets - 1) * b.rest_sec + (i > 0 ? SWITCH_SEC : 0);
+  });
+  return t;
+}
+
+/** Picks one rest time (30-120 s) so the blocks fit the budget. */
+export function fitRestSec(blocks: { sets: number; target: number; unit: "reps" | "seconds" }[], budgetSec: number, withWarmCool = true): number {
+  const fixed = (withWarmCool ? WARMUP_SEC + COOLDOWN_SEC : 0) + blocks.reduce((a, b, i) => a + b.sets * workSec(b) + (i > 0 ? SWITCH_SEC : 0), 0);
+  const gaps = blocks.reduce((a, b) => a + Math.max(0, b.sets - 1), 0);
+  if (!gaps) return 60;
+  return Math.max(MIN_REST_SEC, Math.min(120, Math.floor((budgetSec - fixed) / gaps / 5) * 5));
+}
+
 // ---------- Fallback daily plan (offline, or if Claude is unavailable) ----------
 export function fallbackDaily(
   plan: Plan,
@@ -102,7 +129,7 @@ export function fallbackDaily(
         ? `${reason} You missed yesterday's session, so here is a short, easy catch-up.`
         : `${reason} Rest day: an easy 10-minute mobility routine keeps you moving.`,
       warmup: [],
-      blocks: missedYesterday ? blocksFor(plan, progress, -1) : [],
+      blocks: missedYesterday ? blocksFor(plan, progress, -1, Math.min(plan.schedule.session_minutes, 20)) : [],
       cooldown: missedYesterday ? ["2 min easy stretching"] : ["Neck & shoulder circles, 1 min", "Hip flexor stretch, 1 min/side", "Cat-cow, 1 min", "Deep squat hold, 1 min", "10-20 min walk if you can"],
       food,
       suggest_replan: false,
@@ -122,8 +149,8 @@ export function fallbackDaily(
   };
 }
 
-function blocksFor(plan: Plan, progress: Progress, setDelta: number) {
-  return plan.ladders.map((l) => {
+function blocksFor(plan: Plan, progress: Progress, setDelta: number, minutes = plan.schedule.session_minutes) {
+  const blocks = plan.ladders.map((l) => {
     const idx = progress[l.id]?.step_index ?? l.start_step;
     const s = l.steps[idx];
     return {
@@ -137,6 +164,8 @@ function blocksFor(plan: Plan, progress: Progress, setDelta: number) {
       travel: s.travel,
     };
   });
+  const rest = fitRestSec(blocks, minutes * 60);
+  return blocks.map((b) => ({ ...b, rest_sec: rest }));
 }
 
 // ---------- Small helpers ----------
