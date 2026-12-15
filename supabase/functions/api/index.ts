@@ -2,11 +2,12 @@
 // authentication is our own PIN session token (see _shared/auth.ts).
 import { z } from "zod";
 import { authStatus, changePin, login, logout, requireSession, setupPin } from "../_shared/auth.ts";
-import { bootstrap } from "../_shared/data.ts";
+import { bootstrap, saveLogs } from "../_shared/data.ts";
 import { sql } from "../_shared/db.ts";
 import { acceptPlan, dailyReview, generatePlan, mealAdvice, rejectPlan } from "../_shared/features.ts";
 import { corsHeaders, HttpError, json, readJson } from "../_shared/http.ts";
 import { sendPush } from "../_shared/push.ts";
+import { chat, chatHistory, clearChat, undoAction } from "../_shared/coach.ts";
 import { MealType, Onboarding, Reminders, SyncBody } from "../_shared/schemas.ts";
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
@@ -101,39 +102,24 @@ async function route(req: Request, path: string): Promise<unknown> {
 
     case "POST /sync": {
       const b = parse(SyncBody, body);
-      await sql.begin(async (tx) => {
-        // Last write wins by updated_at, so an old offline copy never overwrites a newer one.
-        for (const w of b.workouts) {
-          await tx`
-            insert into workouts (id, date, mode, skipped, effort, duration_min, notes, entries, updated_at, deleted)
-            values (${w.id}, ${w.date}, ${w.mode}, ${w.skipped}, ${w.effort}, ${w.duration_min}, ${w.notes},
-                    ${tx.json(w.entries as never)}, ${w.updated_at}, ${w.deleted})
-            on conflict (id) do update set date = excluded.date, mode = excluded.mode, skipped = excluded.skipped,
-              effort = excluded.effort, duration_min = excluded.duration_min, notes = excluded.notes,
-              entries = excluded.entries, updated_at = excluded.updated_at, deleted = excluded.deleted
-            where workouts.updated_at <= excluded.updated_at`;
-        }
-        for (const w of b.weights) {
-          await tx`
-            insert into body_weights (id, date, kg, updated_at, deleted)
-            values (${w.id}, ${w.date}, ${w.kg}, ${w.updated_at}, ${w.deleted})
-            on conflict (id) do update set date = excluded.date, kg = excluded.kg,
-              updated_at = excluded.updated_at, deleted = excluded.deleted
-            where body_weights.updated_at <= excluded.updated_at`;
-        }
-        for (const m of b.meals) {
-          await tx`
-            insert into meals (id, date, meal_type, description, kcal, protein_g, advice, updated_at, deleted)
-            values (${m.id}, ${m.date}, ${m.meal_type}, ${m.description}, ${m.kcal}, ${m.protein_g},
-                    ${m.advice == null ? null : tx.json(m.advice as never)}, ${m.updated_at}, ${m.deleted})
-            on conflict (id) do update set date = excluded.date, meal_type = excluded.meal_type,
-              description = excluded.description, kcal = excluded.kcal, protein_g = excluded.protein_g,
-              advice = excluded.advice, updated_at = excluded.updated_at, deleted = excluded.deleted
-            where meals.updated_at <= excluded.updated_at`;
-        }
-      });
+      await saveLogs(b);
       return await bootstrap();
     }
+
+    case "GET /chat":
+      return { messages: await chatHistory() };
+    case "POST /chat": {
+      const { message } = parse(z.object({ message: z.string().trim().min(1).max(2000) }), body);
+      return { message: await chat(message) };
+    }
+    case "POST /chat/undo": {
+      const u = parse(z.object({ table: z.enum(["workouts", "weights", "meals"]), id: z.uuid() }), body);
+      await undoAction(u.table, u.id);
+      return { ok: true };
+    }
+    case "POST /chat/clear":
+      await clearChat();
+      return { ok: true };
 
     case "POST /settings": {
       const b = parse(Settings, body);

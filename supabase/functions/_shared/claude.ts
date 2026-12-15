@@ -9,10 +9,10 @@ import { toOutputSchema } from "./schemas.ts";
 export const CLAUDE_MODEL = Deno.env.get("CLAUDE_MODEL") ?? "claude-sonnet-5-5";
 
 /** Daily caps per kind of call, to keep costs bounded. */
-const DAILY_CAP: Record<string, number> = { plan: 12, daily: 6, meal: 40 };
+const DAILY_CAP: Record<string, number> = { plan: 12, daily: 6, meal: 40, chat: 80 };
 
 let client: Anthropic | null = null;
-function anthropic(): Anthropic {
+export function anthropic(): Anthropic {
   if (!client) {
     const apiKey = Deno.env.get("ANTHROPIC_API_KEY");
     if (!apiKey) throw new HttpError(503, "ANTHROPIC_API_KEY secret is not set on the server.");
@@ -21,7 +21,7 @@ function anthropic(): Anthropic {
   return client;
 }
 
-async function countUsage(kind: string): Promise<void> {
+export async function countUsage(kind: string): Promise<void> {
   const [row] = await sql`
     insert into ai_usage (day, kind, count) values (current_date, ${kind}, 1)
     on conflict (day, kind) do update set count = ai_usage.count + 1

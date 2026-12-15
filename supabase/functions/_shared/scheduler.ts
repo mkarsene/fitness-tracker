@@ -27,7 +27,7 @@ export async function tick(at: Date = new Date()) {
   if (active && minutes(now) >= minutes(r.review_time)) {
     const [exists] = await sql`select 1 from daily_plans where date = ${today}`;
     if (!exists) {
-      const d = await dailyReview();
+      const d = await dailyReview({ at });
       log.push(`daily review: ${d.generated_by}`);
     }
   }

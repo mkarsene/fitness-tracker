@@ -12,5 +12,7 @@ export const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, {
     // Return `date` as plain 'YYYY-MM-DD' strings, `numeric` as numbers.
     date: { to: 1082, from: [1082], serialize: (x: string) => x, parse: (x: string) => x },
     numeric: { to: 1700, from: [1700], serialize: (x: number) => String(x), parse: (x: string) => Number(x) },
+    // bigserial ids stay far below 2^53, so plain numbers are safe (the app sends them back as numbers).
+    bigint: { to: 20, from: [20], serialize: (x: number) => String(x), parse: (x: string) => Number(x) },
   },
 });

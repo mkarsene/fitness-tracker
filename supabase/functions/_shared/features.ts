@@ -104,10 +104,11 @@ export async function rejectPlan(id: number): Promise<void> {
 }
 
 // ---------- Daily review ----------
-export async function dailyReview(opts: { force?: boolean } = {}) {
+export async function dailyReview(opts: { force?: boolean; at?: Date } = {}) {
   const profile = await requireProfile();
   const tz = profile.timezone;
-  const today = localDate(tz);
+  const at = opts.at ?? new Date();
+  const today = localDate(tz, at);
   const existing = await getDaily(today);
   if (existing && !opts.force) return existing;
 
@@ -122,7 +123,7 @@ export async function dailyReview(opts: { force?: boolean } = {}) {
   try {
     const yesterday = addDays(today, -1);
     const content = [
-      `Today is ${today} (${DAYS[weekday(today)]}), local time ${localTime(tz)}. Scheduled training today: ${active.plan.schedule.training_weekdays.includes(weekday(today)) ? "yes" : "no"}. Yesterday (${yesterday}) was ${active.plan.schedule.training_weekdays.includes(weekday(yesterday)) ? "a training day" : "a rest day"}.`,
+      `Today is ${today} (${DAYS[weekday(today)]}), local time ${localTime(tz, at)}. Scheduled training today: ${active.plan.schedule.training_weekdays.includes(weekday(today)) ? "yes" : "no"}. Yesterday (${yesterday}) was ${active.plan.schedule.training_weekdays.includes(weekday(yesterday)) ? "a training day" : "a rest day"}.`,
       `Maximum minutes per session: ${maxMinutes}.`,
       `Injuries/health limits: ${profile.answers.injuries || "none"}; ${profile.answers.health_notes || ""}`,
       `Active plan:\n${j({ targets: active.plan.targets, schedule: active.plan.schedule, ladders: active.plan.ladders, goals: active.plan.goals })}`,

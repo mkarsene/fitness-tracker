@@ -114,6 +114,36 @@ const MEAL = {
   rest_of_day: "Make lunch and dinner protein-heavy (chicken or fish) to close the protein gap.",
 };
 
+// Coach chat: first ask for a query, then answer using the tool result.
+function coach(body, res) {
+  const last = body.messages.at(-1);
+  const results = Array.isArray(last.content) ? last.content.filter((b) => b.type === "tool_result") : [];
+  const question = JSON.stringify(body.messages.at(-1).content);
+  let content, stop = "end_turn";
+  if (!results.length) {
+    const log = question.includes("LOGMEAL") ? { name: "log_meal", input: { date: null, meal_type: "breakfast", description: "2 eggs and toast", kcal: 300, protein_g: 19 } }
+      : question.includes("LOGWORKOUT") ? { name: "log_workout", input: { date: null, mode: "home", skipped: false, effort: 7, duration_min: 20, notes: null, entries: [{ ladder_id: "pull", name: "hang", unit: "seconds", sets: [99, 99, 99] }] } }
+      : question.includes("LOGOLD") ? { name: "log_weight", input: { date: "2020-01-01", kg: 88 } }
+      : null;
+    if (log) {
+      content = [{ type: "tool_use", id: "toolu_2", name: log.name, input: log.input }];
+      res.writeHead(200, { "content-type": "application/json" });
+      res.end(JSON.stringify({ id: "msg_mock", type: "message", role: "assistant", model: body.model, content, stop_reason: "tool_use", stop_sequence: null, usage: { input_tokens: 100, output_tokens: 50 } }));
+      return;
+    }
+    const sql = question.includes("HACK") ? "select pin_hash from auth_pin"
+      : question.includes("WRITE") ? "delete from workouts"
+      : "select date, kg from body_weights where not deleted order by date";
+    content = [{ type: "text", text: "Let me check." }, { type: "tool_use", id: "toolu_1", name: "query_database", input: { sql, purpose: "Checked your weigh-ins" } }];
+    stop = "tool_use";
+  } else {
+    const r = results[0];
+    content = [{ type: "text", text: `${r.is_error ? "ERROR " : ""}Result: ${String(r.content).slice(0, 300)}` }];
+  }
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ id: "msg_mock", type: "message", role: "assistant", model: body.model, content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 50 } }));
+}
+
 http.createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
@@ -124,7 +154,8 @@ http.createServer((req, res) => {
     }
     const body = JSON.parse(raw);
     fs.appendFileSync(LOG, JSON.stringify({ headers: req.headers, body }) + "\n");
-    const sys = String(body.system);
+    const sys = Array.isArray(body.system) ? body.system.map((b) => b.text).join("") : String(body.system);
+    if (sys.includes("personal coach inside")) return coach(body, res);
     let out;
     if (sys.includes("create or revise")) out = PLAN;
     else if (sys.includes("plan just TODAY")) out = daily(sys, body);

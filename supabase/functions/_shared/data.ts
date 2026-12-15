@@ -2,6 +2,8 @@ import { sql } from "./db.ts";
 import { computeProgress, localDate, type Progress } from "./logic.ts";
 import type { BodyWeight, DailyPlan, Meal, Onboarding, Plan, Reminders, Workout } from "./schemas.ts";
 
+export interface LogBatch { workouts: Workout[]; weights: BodyWeight[]; meals: Meal[] }
+
 export interface PlanRow {
   id: number;
   status: "proposed" | "active" | "archived" | "rejected";
@@ -97,4 +99,39 @@ export async function bootstrap() {
     ...logs,
     server_time: new Date().toISOString(),
   };
+}
+
+/** Upserts logged rows. Last write wins by updated_at, so an old offline copy never overwrites a newer one. */
+export async function saveLogs(b: LogBatch): Promise<void> {
+  await sql.begin(async (tx) => {
+    // Last write wins by updated_at, so an old offline copy never overwrites a newer one.
+    for (const w of b.workouts) {
+      await tx`
+        insert into workouts (id, date, mode, skipped, effort, duration_min, notes, entries, updated_at, deleted)
+        values (${w.id}, ${w.date}, ${w.mode}, ${w.skipped}, ${w.effort}, ${w.duration_min}, ${w.notes},
+                ${tx.json(w.entries as never)}, ${w.updated_at}, ${w.deleted})
+        on conflict (id) do update set date = excluded.date, mode = excluded.mode, skipped = excluded.skipped,
+          effort = excluded.effort, duration_min = excluded.duration_min, notes = excluded.notes,
+          entries = excluded.entries, updated_at = excluded.updated_at, deleted = excluded.deleted
+        where workouts.updated_at <= excluded.updated_at`;
+    }
+    for (const w of b.weights) {
+      await tx`
+        insert into body_weights (id, date, kg, updated_at, deleted)
+        values (${w.id}, ${w.date}, ${w.kg}, ${w.updated_at}, ${w.deleted})
+        on conflict (id) do update set date = excluded.date, kg = excluded.kg,
+          updated_at = excluded.updated_at, deleted = excluded.deleted
+        where body_weights.updated_at <= excluded.updated_at`;
+    }
+    for (const m of b.meals) {
+      await tx`
+        insert into meals (id, date, meal_type, description, kcal, protein_g, advice, updated_at, deleted)
+        values (${m.id}, ${m.date}, ${m.meal_type}, ${m.description}, ${m.kcal}, ${m.protein_g},
+                ${m.advice == null ? null : tx.json(m.advice as never)}, ${m.updated_at}, ${m.deleted})
+        on conflict (id) do update set date = excluded.date, meal_type = excluded.meal_type,
+          description = excluded.description, kcal = excluded.kcal, protein_g = excluded.protein_g,
+          advice = excluded.advice, updated_at = excluded.updated_at, deleted = excluded.deleted
+        where meals.updated_at <= excluded.updated_at`;
+    }
+  });
 }
