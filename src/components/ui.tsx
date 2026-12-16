@@ -75,7 +75,7 @@ export const Spark = () => (
   <span className="spark"><svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.6L18 9l-4.2 1.4L12 15l-1.8-4.6L6 9l4.2-1.4z" fill="currentColor" /></svg></span>
 );
 
-/** Brief "+20 XP" style toast. */
+/** Brief confirmation toast ("Saved"). */
 let toastFn: (t: string) => void = () => {};
 export function toast(t: string) {
   toastFn(t);

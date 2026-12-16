@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { estimateSessionSec } from "../../supabase/functions/_shared/logic.ts";
-import { Flame, Icons, Ring, Stepper, toast } from "../components/ui.tsx";
-import { streak, XP } from "../lib/gamify.ts";
+import { Icons, Ring, Stepper, toast } from "../components/ui.tsx";
 import { beep, type CuePrefs, keepAwake, loadCuePrefs, saveCuePrefs, say, unlock, vibrate } from "../lib/cues.ts";
 import {
   advance, behindBySec, blocksFor, completeSet, elapsedSec, endEarly, fmtClock, type Mode, nudgeRest, pause,
@@ -31,9 +30,7 @@ function persist(s: SessionState | null) {
 const unitLabel = (u: "reps" | "seconds", n: number) => (u === "seconds" ? `${n} s` : `${n} reps`);
 
 export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: Mode; onClose: () => void }) {
-  const { today, save, progress, snap } = useStore();
-  const [streakBefore] = useState(() => (snap ? streak(snap, today) : 0));
-  const [activeToday] = useState(() => !!snap && [...snap.workouts.filter((w) => !w.skipped && !w.deleted), ...snap.meals.filter((m) => !m.deleted), ...snap.weights.filter((w) => !w.deleted)].some((x) => x.date === today));
+  const { today, save, progress } = useStore();
   const [s, setS] = useState<SessionState | null>(() => loadSavedSession(today));
   const [now, setNow] = useState(Date.now());
   const [prefs, setPrefs] = useState<CuePrefs>(loadCuePrefs);
@@ -147,7 +144,7 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
     });
     persist(null);
     setSaving(false);
-    toast(`+${XP.workout} XP`);
+    toast("Workout saved");
     onClose();
   }
 
@@ -192,48 +189,26 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
   const nb = nextSame ? b : s.blocks[s.blockIdx + 1];
   const paused = !!s.pausedAt;
 
-  // ---------- Celebration ----------
+  // ---------- Summary ----------
   if (s.phase === "done") {
-    const newStreak = activeToday ? streakBefore : streakBefore + 1;
-    const near = s.blocks.map((bk) => (bk.ladder_id && progress?.[bk.ladder_id] ? { name: bk.name, p: progress[bk.ladder_id], id: bk.ladder_id } : null))
-      .filter(Boolean).sort((x, y) => (x!.p.needed - x!.p.streak) - (y!.p.needed - y!.p.streak))[0];
-    const steps = near ? snap?.active?.plan.ladders.find((l) => l.id === near.id)?.steps.length ?? 0 : 0;
     return (
-      <div className="player celebrate">
-        <div className="confetti" aria-hidden="true">
-          <i style={{ left: 40, top: 70, width: 14, height: 26, background: "var(--violet)", transform: "rotate(-25deg)" }} />
-          <i style={{ right: 50, top: 60, width: 18, height: 18, borderRadius: 99, background: "var(--coral)" }} />
-          <i style={{ right: 40, top: 190, width: 12, height: 24, background: "var(--text)", transform: "rotate(30deg)" }} />
-          <i style={{ left: 24, top: 230, width: 16, height: 16, borderRadius: 99, background: "#fff" }} />
-        </div>
-        <div className="badge-big"><Flame size={80} /></div>
-        <h1 style={{ fontSize: 44, textAlign: "center", lineHeight: 1 }}>{newStreak}-day streak!</h1>
-        <div className="row">
-          <span style={{ background: "var(--text)", color: "var(--lime)", borderRadius: 999, padding: "8px 14px", font: "800 16px var(--display)" }}>+{XP.workout} XP</span>
-          <span style={{ background: "#fff", borderRadius: 999, padding: "8px 14px", fontWeight: 700 }}>{fmtClock(used)}</span>
-        </div>
-        {near && s.mode === "home" && (
-          <div className="card stack" style={{ width: "100%", gap: 10 }}>
-            <div className="between" style={{ fontWeight: 700 }}>
-              <span>{near.name}</span>
-              <span style={{ color: "var(--violet)" }}>{near.p.maxed ? "Top level!" : `${Math.max(1, near.p.needed - near.p.streak)} more to level up`}</span>
+      <div className="player start">
+        <h1 style={{ fontSize: 30 }}>Workout done · {fmtClock(used)}</h1>
+        <div className="card">
+          {s.blocks.map((bk, i) => (
+            <div key={i} className="list-item">
+              <span>{bk.name}</span>
+              <span className="muted">{s.logs[i].length ? s.logs[i].join(" / ") + (bk.unit === "seconds" ? " s" : "") : "not done"}</span>
             </div>
-            <div style={{ display: "grid", gridTemplateColumns: `repeat(${Math.max(1, steps)}, minmax(0, 1fr))`, gap: 6 }}>
-              {Array.from({ length: steps }, (_, i) => (
-                <i key={i} style={{ height: 12, borderRadius: 99, background: i < near.p.step_index ? "var(--violet)" : i === near.p.step_index ? `linear-gradient(90deg, var(--violet) ${(near.p.streak / Math.max(1, near.p.needed)) * 100}%, var(--violet-2) 0)` : "var(--violet-2)" }} />
-              ))}
-            </div>
-          </div>
-        )}
-        <div style={{ fontWeight: 800, marginTop: 4 }}>How did it feel?</div>
+          ))}
+        </div>
+        {s.notes.length > 0 && <p className="tiny muted">{s.notes.join(" ")}</p>}
+        <div style={{ fontWeight: 700 }}>How did it feel?</div>
         <div className="effort" role="group" aria-label="How did it feel">
-          {([["Easy", 4], ["Good", 6], ["Hard", 9]] as const).map(([l, v]) => <button key={l} aria-pressed={effort === v} onClick={() => setEffort(v)}>{l}</button>)}
+          {([["Easy", 4], ["Good", 6], ["Hard", 9]] as const).map(([l, v]) => <button key={l} style={{ background: effort === v ? undefined : "var(--surface)", boxShadow: "0 1px 0 #F0E6DA" }} aria-pressed={effort === v} onClick={() => setEffort(v)}>{l}</button>)}
         </div>
-        <details style={{ width: "100%" }}>
-          <summary className="small" style={{ cursor: "pointer", fontWeight: 600 }}>Add a note</summary>
-          <textarea className="input" rows={2} style={{ marginTop: 8 }} placeholder="pain, form, anything" value={notes} onChange={(e) => setNotes(e.target.value)} />
-        </details>
-        <button className="btn primary block" style={{ marginTop: "auto" }} disabled={saving} onClick={finish}>{saving ? <span className="spinner" /> : "Nice!"}</button>
+        <label className="field">Note (optional)<textarea className="input" rows={2} placeholder="pain, form, anything" value={notes} onChange={(e) => setNotes(e.target.value)} /></label>
+        <button className="btn primary block" style={{ marginTop: "auto" }} disabled={saving} onClick={finish}>{saving ? <span className="spinner" /> : "Save workout"}</button>
         <button className="btn ghost" onClick={discard}>Discard</button>
       </div>
     );

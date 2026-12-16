@@ -26,7 +26,7 @@ const PLAN = {
       ],
     },
     targets: { kcal: 2100, protein_g: 150, carbs_g: 210, fat_g: 70, water_l: 2.5 },
-    schedule: { training_weekdays: [1, 2, 4, 6], session_minutes: 25, structure: "Warm-up 3 min, four ladder blocks, cool-down 2 min." },
+    schedule: { training_weekdays: [0, 1, 2, 3, 4, 5, 6], session_minutes: 25, structure: "Warm-up 3 min, four ladder blocks, cool-down 2 min." },
     ladders: [
       { id: "pull", name: "Pull-up ladder", category: "pull", start_step: 0, steps: [
         step("Dead hang", 3, 20, "seconds", "Towel door hang"),

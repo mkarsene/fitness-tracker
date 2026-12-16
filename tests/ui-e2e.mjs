@@ -85,7 +85,7 @@ try {
   if ((await timer.innerText()) === t1) throw new Error("warm-up countdown did not move");
   await shot("workout-warmup");
   for (let i = 0; i < 40; i++) {
-    if (await page.getByText(/day streak!/).isVisible()) break;
+    if (await page.getByRole("heading", { name: /Workout done/ }).isVisible()) break;
     for (const name of ["Skip warm-up", "Done", "Done early", "Skip rest", "Finish"]) {
       const b = page.getByRole("button", { name, exact: true });
       if (await b.isVisible()) {
@@ -97,14 +97,15 @@ try {
     }
     await page.waitForTimeout(120);
   }
-  await page.getByText(/day streak!/).waitFor();
+  await page.getByRole("heading", { name: /Workout done/ }).waitFor();
   await page.getByRole("button", { name: "Good" }).click();
-  await shot("workout-celebrate");
-  await page.getByRole("button", { name: "Nice!" }).click();
+  await shot("workout-summary");
+  await page.getByRole("button", { name: "Save workout" }).click();
   await page.getByText("Mission done.").waitFor();
   const sets = db("select coalesce(sum(jsonb_array_length(e->'sets')),0) from workouts, jsonb_array_elements(entries) e where not deleted");
   if (Number(sets) < 8 || db("select effort from workouts limit 1") !== "6") throw new Error("workout not saved properly: sets=" + sets);
-  ok(`timed workout → celebration → ${sets} sets + effort saved`);
+  if (await page.getByText(/XP/).count()) throw new Error("points are still shown");
+  ok(`timed workout → summary → ${sets} sets + effort saved, no points`);
 
   // ---------- Snap (live fake camera) ----------
   await nav("Snap your food").click();
@@ -118,13 +119,19 @@ try {
   await page.getByRole("button", { name: /Log it/ }).click();
   await page.getByText("let's move.").or(page.getByText("Mission done.")).waitFor();
   if (db("select count(*) from meals where kcal = 520 and advice is not null") !== "1") throw new Error("snapped meal not saved");
-  ok("snap: live camera → Claude reads plate → logged (+XP)");
+  ok("snap: live camera → Claude reads plate → logged");
 
   // ---------- Weigh-in ----------
   await page.getByRole("button", { name: "Weigh" }).click();
-  await page.getByRole("button", { name: /^Save/ }).click();
-  await page.getByText("+30 XP").waitFor();
-  ok("weigh-in from the ring");
+  const kgBox = page.getByLabel("Weight in kg");
+  await kgBox.fill("");
+  await kgBox.pressSequentially("88.4"); // key by key, like a phone keyboard
+  if ((await kgBox.inputValue()) !== "88.4") throw new Error("decimal weight not kept: " + (await kgBox.inputValue()));
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByText("Saved", { exact: true }).waitFor();
+  await page.waitForTimeout(1500);
+  if (db("select kg from body_weights where not deleted order by updated_at desc limit 1") !== "88.40") throw new Error("weight saved wrong: " + db("select kg from body_weights"));
+  ok("weigh-in: typed 88.4 with a decimal, saved as 88.4");
 
   // ---------- Offline: type a meal, reload, sync ----------
   await ctx.setOffline(true);
@@ -139,7 +146,7 @@ try {
   await page.getByLabel("kcal").fill("80");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await page.getByText(/1 to sync/).waitFor();
-  await page.getByText("Apple", { exact: true }).waitFor(); // back on today's food list
+  await page.getByText(/· Apple$/).waitFor(); // back on today's food list
   await shot("offline");
   await page.getByRole("button", { name: "Close" }).click();
   await ctx.setOffline(false);
@@ -150,11 +157,9 @@ try {
 
   // ---------- You / plan / settings ----------
   await page.getByRole("link", { name: /Your progress/ }).click();
-  await page.getByRole("heading", { name: /^Level \d+/ }).waitFor();
+  await page.getByRole("heading", { name: "Your progress" }).waitFor();
   await page.getByRole("heading", { name: "Skills" }).waitFor();
   await shot("you");
-  const xpText = await page.getByText(/XP ·/).innerText();
-  if (!/\d+ \/ 1,?000 XP/.test(xpText)) throw new Error("xp not shown: " + xpText);
   await page.getByRole("link", { name: /Your plan/ }).click();
   await page.getByRole("heading", { name: "Your plan" }).waitFor();
   await page.goBack();
@@ -163,7 +168,7 @@ try {
   const saved = page.waitForResponse((r) => r.url().endsWith("/settings") && r.request().method() === "POST");
   await page.getByLabel("Workout").fill("07:30");
   if (!(await saved).ok()) throw new Error("saving reminders failed");
-  ok("you: level, XP, skills, 4-week grid · plan · settings");
+  ok("you: progress, skills, 4-week grid · plan · settings");
 
   // ---------- Coach ----------
   await nav("Coach").click();
