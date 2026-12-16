@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Logger, SkipSheet } from "../components/Logger.tsx";
 import { FoodSheet, WeightSheet } from "../components/sheets.tsx";
 import { Flame, Icons, Ring, Sheet, Spark, Spinner } from "../components/ui.tsx";
-import { level, rings, streak, XP, xpTotal } from "../lib/gamify.ts";
+import { rings, streak } from "../lib/gamify.ts";
 import { useStore } from "../lib/store.tsx";
 import type { Workout } from "../lib/types.ts";
 import { nowIso, uuid } from "../lib/util.ts";
@@ -27,7 +27,6 @@ export function Home() {
   const skipped = todays.find((w) => w.skipped) ?? null;
   const r = rings(snap, today, plan.food.kcal, plan.session_type);
   const st = streak(snap, today);
-  const lv = level(xpTotal(snap));
   const name = snap.profile?.answers.name?.trim();
   const cats = [...new Set(plan.blocks.map((b) => CAT[snap.active!.plan.ladders.find((l) => l.id === b.ladder_id)?.category ?? ""] ?? "").filter(Boolean))];
   const title = plan.session_type === "rest" ? "Rest day" : plan.session_type === "recovery" ? "Easy recovery" : cats.length >= 4 ? "Full body" : cats.join(" + ") || "Workout";
@@ -51,7 +50,7 @@ export function Home() {
     <>
       <div className="between">
         <a className="streak" href="#/you" aria-label={`${st} day streak`}><Flame /><b>{st}</b>day streak</a>
-        <a className="avatar" href="#/you" aria-label={`Level ${lv.level}. Your progress`}>L{lv.level}</a>
+        <a className="avatar" href="#/you" aria-label="Your progress"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4" fill="currentColor" /><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7z" fill="currentColor" /></svg></a>
       </div>
 
       <h1 style={{ fontSize: 34, lineHeight: 1.05 }}>{done ? "Mission done." : `Hey${name ? ` ${name}` : ""},`}<br />{done ? "Proud of you." : "let's move."}</h1>
@@ -83,7 +82,7 @@ export function Home() {
           <span className="blob1" />
           <div className="eyebrow" style={{ color: "#fff" }}>Today's mission</div>
           <div className="title">Done ✓</div>
-          <div className="small">+{XP.workout} XP · {done.duration_min ?? plan.duration_min} min</div>
+          <div className="small">{done.duration_min ?? plan.duration_min} min</div>
         </div>
       ) : skipped ? (
         <div className="mission rest">
@@ -97,7 +96,7 @@ export function Home() {
           <span className="blob2" />
           <div className="eyebrow" style={{ color: "var(--text)" }}>Today's mission</div>
           <div className="title">{plan.duration_min} min<br />{title}</div>
-          <div className="row"><span className="play" style={{ background: "var(--text)" }}>{Icons.check(24)}</span><b>Tap when done · +{XP.workout} XP</b></div>
+          <div className="row"><span className="play" style={{ background: "var(--text)" }}>{Icons.check(24)}</span><b>Tap when done</b></div>
         </button>
       ) : (
         <button className="mission" onClick={() => setPlaying(true)}>
@@ -106,7 +105,7 @@ export function Home() {
           <div className="title">{plan.duration_min} min<br />{title}</div>
           <div className="row">
             <span className="play"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l13 8-13 8z" fill="var(--violet)" /></svg></span>
-            <b>{resumable ? "Resume" : "Start"} · +{XP.workout} XP</b>
+            <b>{resumable ? "Resume" : "Start"}</b>
           </div>
         </button>
       )}

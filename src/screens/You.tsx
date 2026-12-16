@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { WeightSheet } from "../components/sheets.tsx";
 import { Flame, Icons, Ring, Sheet } from "../components/ui.tsx";
-import { heat, level, streak, xpTotal } from "../lib/gamify.ts";
+import { heat, streak } from "../lib/gamify.ts";
 import { useStore } from "../lib/store.tsx";
 import { fmt, shortDate } from "../lib/util.ts";
 
@@ -19,7 +19,6 @@ export function You() {
   if (!snap?.active) return null;
 
   const plan = snap.active.plan;
-  const lv = level(xpTotal(snap));
   const st = streak(snap, today);
   const start = snap.profile?.answers.weight_kg ?? weights[0]?.kg ?? null;
   const current = weights.at(-1)?.kg ?? start;
@@ -32,11 +31,9 @@ export function You() {
   return (
     <>
       <div className="row" style={{ gap: 14 }}>
-        <div className="lvl" aria-hidden="true">L{lv.level}</div>
         <div className="grow">
-          <h1 style={{ fontSize: 28 }}>Level {lv.level}</h1>
-          <div className="bar" style={{ marginTop: 6 }}><div style={{ width: `${(lv.into / lv.of) * 100}%` }} /></div>
-          <div className="tiny muted" style={{ marginTop: 4, fontWeight: 600 }}>{fmt(lv.into)} / {fmt(lv.of)} XP · <Flame size={13} /> {st} day streak</div>
+          <h1 style={{ fontSize: 28 }}>Your progress</h1>
+          <div className="small muted" style={{ marginTop: 4, fontWeight: 600 }}><Flame size={14} /> {st} day streak</div>
         </div>
         <a className="btn small" href="#/settings" aria-label="Settings" style={{ width: 46, padding: 0 }}>{Icons.settings(22)}</a>
       </div>

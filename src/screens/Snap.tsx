@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react";
 import { cap, guessMeal, MEALS, type MealType, MealEditor } from "../components/sheets.tsx";
 import { Icons, Sheet, Spark, toast } from "../components/ui.tsx";
 import { api } from "../lib/api.ts";
-import { XP } from "../lib/gamify.ts";
 import { useStore } from "../lib/store.tsx";
 import type { Meal, MealScan } from "../lib/types.ts";
 import { fmt, nowIso, shrinkImage, uuid } from "../lib/util.ts";
@@ -106,7 +105,7 @@ export function Snap() {
       description: result.title.slice(0, 200), // the items with amounts stay in `advice`
       kcal: result.kcal, protein_g: result.protein_g, advice: result, updated_at: nowIso(), deleted: false,
     });
-    toast(`+${XP.meal} XP`);
+    toast("Logged");
     location.hash = "#/home";
   }
 
@@ -171,7 +170,7 @@ export function Snap() {
             </div>
             <div className="row"><Spark /><span style={{ fontSize: 15, fontWeight: 500 }}>{result.tip}</span></div>
             {!result.confident && <div className="banner">Not 100% sure about this one. Check with Adjust.</div>}
-            <button className="btn coral block" style={{ marginTop: "auto" }} onClick={logIt}>Log it <span className="xp">+{XP.meal} XP</span></button>
+            <button className="btn coral block" style={{ marginTop: "auto" }} onClick={logIt}>Log it</button>
             <button className="btn ghost" onClick={() => setManual({
               meal_type: meal, description: `${result.title}: ${result.items.map((i) => `${i.amount} ${i.food}`).join(", ")}`,
               kcal: result.kcal, protein_g: result.protein_g, advice: result,

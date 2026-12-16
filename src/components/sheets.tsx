@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { XP } from "../lib/gamify.ts";
 import { useStore } from "../lib/store.tsx";
 import type { Meal } from "../lib/types.ts";
 import { fmt, nowIso, uuid } from "../lib/util.ts";
@@ -17,14 +16,18 @@ export function guessMeal(): MealType {
 export function WeightSheet({ onClose }: { onClose: () => void }) {
   const { snap, today, save } = useStore();
   const last = useMemo(() => [...(snap?.weights ?? [])].filter((w) => !w.deleted).sort((a, b) => b.date.localeCompare(a.date))[0], [snap]);
-  const [kg, setKg] = useState<number>(last?.kg ?? snap?.profile?.answers.weight_kg ?? 80);
-  const valid = kg >= 25 && kg <= 400;
-  const step = (d: number) => setKg((v) => Math.round((v + d) * 10) / 10);
+  // Keep what you type as text, so "88." and "88,4" stay as typed; parse only to validate and save.
+  const [text, setText] = useState<string>(String(last?.kg ?? snap?.profile?.answers.weight_kg ?? 80));
+  const kg = Math.round(Number(text.replace(",", ".")) * 10) / 10;
+  const valid = Number.isFinite(kg) && kg >= 25 && kg <= 400;
+  const step = (d: number) => setText((t) => {
+    const v = Number(t.replace(",", "."));
+    return String(Math.round(((Number.isFinite(v) ? v : 80) + d) * 10) / 10);
+  });
   async function saveIt() {
     const existing = snap?.weights.find((w) => w.date === today && !w.deleted);
-    const first = !snap?.weights.some((w) => w.date === today && !w.deleted);
     await save("weights", { id: existing?.id ?? uuid(), date: today, kg, updated_at: nowIso(), deleted: false });
-    if (first) toast(`+${XP.weighIn} XP`);
+    toast("Saved");
     onClose();
   }
   return (
@@ -33,11 +36,11 @@ export function WeightSheet({ onClose }: { onClose: () => void }) {
         <button className="btn" style={{ width: 64, height: 64, fontSize: 26 }} aria-label="Minus 0.1 kg" onClick={() => step(-0.1)}>−</button>
         <label className="sr-only" htmlFor="kg">Weight in kg</label>
         <input id="kg" className="input" inputMode="decimal" style={{ width: 150, textAlign: "center", font: "800 44px var(--display)", border: 0, background: "transparent" }}
-          value={kg} onChange={(e) => setKg(Number(e.target.value.replace(",", ".")) || 0)} />
+          value={text} onChange={(e) => setText(e.target.value.replace(/[^\d.,]/g, "").slice(0, 6))} />
         <button className="btn" style={{ width: 64, height: 64, fontSize: 26 }} aria-label="Plus 0.1 kg" onClick={() => step(0.1)}>+</button>
       </div>
       <p className="center muted small">kg{last ? ` · last ${fmt(last.kg, 1)}` : ""}</p>
-      <button className="btn violet block" disabled={!valid} onClick={saveIt}>Save <span className="xp">+{XP.weighIn} XP</span></button>
+      <button className="btn violet block" disabled={!valid} onClick={saveIt}>Save</button>
     </Sheet>
   );
 }
@@ -81,7 +84,7 @@ export function MealEditor({ initial, onClose, onSaved }: { initial: Partial<Mea
       description: (m.description ?? "").trim(), kcal: m.kcal ?? null, protein_g: m.protein_g ?? null,
       advice: m.advice ?? null, updated_at: nowIso(), deleted: false,
     });
-    if (!initial.id) toast(`+${XP.meal} XP`);
+    toast("Saved");
     onSaved?.();
     onClose();
   }

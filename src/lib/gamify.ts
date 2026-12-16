@@ -1,18 +1,6 @@
-// XP, levels, streaks and daily rings. Pure functions over the synced snapshot.
+// Streaks, activity grid and daily rings. Pure functions over the synced snapshot.
 import { addDays } from "../../supabase/functions/_shared/logic.ts";
 import type { Snapshot } from "./types.ts";
-
-export const XP = { workout: 120, meal: 20, weighIn: 30 } as const;
-export const XP_PER_LEVEL = 1000;
-
-export function xpTotal(s: Snapshot): number {
-  const t = s.totals ?? { workouts: 0, meals: 0, weigh_days: 0 };
-  return t.workouts * XP.workout + t.meals * XP.meal + t.weigh_days * XP.weighIn;
-}
-
-export function level(xp: number) {
-  return { level: Math.floor(xp / XP_PER_LEVEL) + 1, into: xp % XP_PER_LEVEL, of: XP_PER_LEVEL };
-}
 
 /** Days in a row with any activity (workout, meal or weigh-in), ending today, or yesterday if today is still empty. */
 export function streak(s: Snapshot, today: string): number {
