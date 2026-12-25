@@ -108,7 +108,7 @@ export function Coach() {
               ))}
             </div>
           ))}
-        {busy && <div className="row small muted" role="status"><span className="dots" aria-hidden="true"><i /><i /><i /></span>Claude is looking at your data…</div>}
+        {busy && <div className="row small muted" role="status"><span className="dots" aria-hidden="true"><i /><i /><i /></span>Your coach is looking at your data…</div>}
         {err && <div className="banner error" role="alert">{err}</div>}
         {!online && <div className="banner info">You're offline. The coach needs a connection.</div>}
         <div ref={endRef} />
@@ -125,7 +125,7 @@ export function Coach() {
           void send(text);
         }}>
           <a className="send coral" href="#/snap" aria-label="Snap food"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg></a>
-          <label htmlFor="ask" className="sr-only">Message Claude</label>
+          <label htmlFor="ask" className="sr-only">Message your coach</label>
           <input id="ask" className="input grow" style={{ borderRadius: 24, paddingLeft: 16 }} placeholder="Ask or log anything…" autoComplete="off"
             value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} disabled={!online} />
           <button type="submit" className="send" aria-label="Send" disabled={busy || !online || !text.trim()}>

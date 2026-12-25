@@ -78,7 +78,9 @@ export const PlanResponse = z.object({
   change_summary: z.string(),
 });
 
-export const DailyBlock = z.object({
+export const BlockKind = z.enum(["strength", "stretch", "cardio"]);
+/** A strength block, as the AI writes it. */
+export const AiDailyBlock = z.object({
   ladder_id: z.string().nullable(),
   name: z.string(),
   sets: int(),
@@ -89,15 +91,21 @@ export const DailyBlock = z.object({
   travel: Variant,
 });
 
-export const DailyPlan = z.object({
+/** What the AI returns: strength only. The app adds stretching, cardio and the menu (see routine.ts). */
+export const AiDailyPlan = z.object({
   session_type: z.enum(["training", "recovery", "rest"]),
   duration_min: int(),
   note: z.string(), // "why today looks like this"
   warmup: z.array(z.string()),
-  blocks: z.array(DailyBlock),
+  blocks: z.array(AiDailyBlock),
   cooldown: z.array(z.string()),
   food: z.object({ kcal: int(), protein_g: int(), focus: z.string() }),
   suggest_replan: z.boolean(),
+});
+export const DailyBlock = AiDailyBlock.extend({ kind: BlockKind.optional() });
+export const DailyPlan = AiDailyPlan.extend({
+  blocks: z.array(DailyBlock),
+  catch_up: z.boolean().optional(), // harder session to make up for a trip
 });
 
 export const MealAdvice = z.object({
@@ -144,6 +152,7 @@ export const Workout = z.object({
   duration_min: int().min(0).max(600).nullable(),
   notes: z.string().max(2000).nullable(),
   entries: z.array(WorkoutEntry).max(40),
+  kcal: int().min(0).max(5000).nullable().optional(), // estimated burn, on top of a normal day
   updated_at: z.string(),
   deleted: z.boolean().default(false),
 });
@@ -173,6 +182,16 @@ export const SyncBody = z.object({
   weights: z.array(BodyWeight).max(500).default([]),
   meals: z.array(Meal).max(500).default([]),
 });
+
+// ---------- Routine (fixed week, trips) and AI choice ----------
+export const Trip = z.object({ start: isoDate, end: isoDate, place: z.string().trim().max(60) }).refine((t) => t.start <= t.end, "end must be after start");
+export const Routine = z.object({
+  training_weekdays: z.array(int().min(0).max(6)).min(1).max(6),
+  rest_weekday: int().min(0).max(6),
+  session_minutes: int().min(45).max(90),
+  trips: z.array(Trip).max(50),
+}).refine((r) => !r.training_weekdays.includes(r.rest_weekday), "the rest day can't be a training day");
+export const AiChoice = z.object({ provider: z.enum(["claude", "openai", "gemini"]), model: z.string().regex(/^[\w.:-]{1,100}$/).nullable() });
 
 const hhmm = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
 export const Reminders = z.object({
@@ -222,6 +241,10 @@ export type DailyPlan = z.infer<typeof DailyPlan>;
 export type DailyBlock = z.infer<typeof DailyBlock>;
 export type MealAdvice = z.infer<typeof MealAdvice>;
 export type MealScan = z.infer<typeof MealScan>;
+export type Trip = z.infer<typeof Trip>;
+export type Routine = z.infer<typeof Routine>;
+export type AiChoice = z.infer<typeof AiChoice>;
+export type AiDailyPlan = z.infer<typeof AiDailyPlan>;
 export type Workout = z.infer<typeof Workout>;
 export type WorkoutEntry = z.infer<typeof WorkoutEntry>;
 export type BodyWeight = z.infer<typeof BodyWeight>;
@@ -259,7 +282,7 @@ export function checkPlan(p: Plan, sessionMinutes: number): string | null {
   return errs.length ? errs.join("; ") : null;
 }
 
-export function checkDaily(d: DailyPlan, plan: Plan, maxMinutes: number): string | null {
+export function checkDaily(d: DailyPlan, plan: Plan, maxMinutes: number, training = d.session_type === "training"): string | null {
   const errs: string[] = [];
   if (d.duration_min > maxMinutes) errs.push(`duration_min must be <= ${maxMinutes}`);
   const est = estimateSessionSec(d);
@@ -267,7 +290,7 @@ export function checkDaily(d: DailyPlan, plan: Plan, maxMinutes: number): string
     errs.push(`the session takes about ${Math.round(est / 60)} min (warm-up 2.5 min, ~3 s per rep, holds at their seconds, rest_sec between sets, 30 s to switch exercise, cool-down 2 min) but duration_min is ${d.duration_min}: shorten rests or remove sets`);
   }
   for (const b of d.blocks) if (b.rest_sec < 20 || b.rest_sec > 180) errs.push(`block ${b.name} rest_sec must be 20-180`);
-  if (d.session_type === "training" && d.blocks.length === 0) errs.push("training day needs blocks");
+  if (training && d.blocks.length === 0) errs.push("today is a training day: it needs blocks");
   for (const b of d.blocks) {
     if (b.ladder_id && !plan.ladders.some((l) => l.id === b.ladder_id)) errs.push(`unknown ladder_id ${b.ladder_id}`);
     if (b.sets < 1 || b.sets > 6) errs.push(`block ${b.name} sets must be 1-6`);

@@ -18,14 +18,13 @@ function guessCountry(): string {
 const DEFAULTS: Answers = {
   name: "", age: 35, sex: "male", height_cm: 178, weight_kg: 90, target_weight_kg: 80,
   injuries: "", health_notes: "", activity: "light",
-  country: guessCountry(), diet_avoid: "", diet_likes: "", meals_per_day: 3, meal_times: "",
-  training_days: 4, preferred_weekdays: [1, 2, 4, 6], session_minutes: 25,
-  equipment: "Doorway pull-up bar and two resistance bands", band_strengths: "",
+  country: guessCountry(), diet_avoid: "", diet_likes: "", meals_per_day: 4, meal_times: "",
+  training_days: 3, preferred_weekdays: [1, 3, 5], session_minutes: 60,
+  equipment: "Pull-up bar, resistance bands and gymnastic rings", band_strengths: "",
   fitness: { pushups: 5, pullups: 0, dead_hang_sec: 15, squats: 15, plank_sec: 30 },
   goals_text: "Both: lose weight and get strong", timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
 };
 
-const DAYS_BY_COUNT: Record<number, number[]> = { 2: [1, 4], 3: [1, 3, 5], 4: [1, 2, 4, 6], 5: [1, 2, 3, 5, 6], 6: [1, 2, 3, 4, 5, 6] };
 const AVOID = ["Pork", "Beef", "Fish", "Dairy", "Gluten", "Eggs", "Nuts"];
 const PAINS = ["Knee", "Back", "Shoulder", "Wrist", "Neck"];
 
@@ -77,7 +76,7 @@ export function Onboarding({ initial, onDone }: { initial?: Answers; onDone: () 
     return (
       <main className="screen no-tabs" style={{ justifyContent: "center", alignItems: "center", gap: 18, textAlign: "center", background: "var(--violet)", color: "#fff", minHeight: "100%" }}>
         <span className="spinner" style={{ width: 48, height: 48 }} />
-        <h1>Claude is building<br />your plan</h1>
+        <h1>Your coach is building<br />your plan</h1>
         <p style={{ opacity: .85 }}>Workouts, food, goals. About a minute.</p>
       </main>
     );
@@ -107,7 +106,7 @@ export function Onboarding({ initial, onDone }: { initial?: Answers; onDone: () 
     {
       q: "About you",
       body: <div className="stack">
-        <label className="field">What should Claude call you?<input className="input" value={a.name ?? ""} placeholder="First name" onChange={(e) => set("name", e.target.value)} /></label>
+        <label className="field">What should your coach call you?<input className="input" value={a.name ?? ""} placeholder="First name" onChange={(e) => set("name", e.target.value)} /></label>
         <div className="grid3" role="radiogroup" aria-label="Sex">{(["male", "female", "other"] as const).map((s) => small(s[0].toUpperCase() + s.slice(1), a.sex === s, () => set("sex", s)))}</div>
         {num("Age", "age", a.age, (v) => set("age", v), "years", 14, 100)}
       </div>,
@@ -130,7 +129,7 @@ export function Onboarding({ initial, onDone }: { initial?: Answers; onDone: () 
     {
       q: "How much can you do now?",
       body: <div className="stack">
-        <p className="muted small">Zero is fine. Claude starts you at the right level.</p>
+        <p className="muted small">Zero is fine. Your coach starts you at the right level.</p>
         {num("Push-ups", "pu", a.fitness.pushups, (v) => setFit("pushups", v), "in a row", 0, 200)}
         {num("Pull-ups", "pl", a.fitness.pullups, (v) => setFit("pullups", v), "", 0, 100)}
         {num("Squats", "sq", a.fitness.squats, (v) => setFit("squats", v), "in a row", 0, 500)}
@@ -139,27 +138,11 @@ export function Onboarding({ initial, onDone }: { initial?: Answers; onDone: () 
       </div>,
     },
     {
-      q: "How often can you train?",
-      body: <div className="stack">
-        <div className="tile-grid" style={{ gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }}>
-          {[2, 3, 4, 5, 6].map((n) => small(`${n}×`, a.training_days === n, () => setA((p) => ({ ...p, training_days: n, preferred_weekdays: DAYS_BY_COUNT[n] }))))}
-        </div>
-        <p className="muted small center">days a week</p>
-        <div className="tile-grid" style={{ gridTemplateColumns: "repeat(3, minmax(0, 1fr))" }}>
-          {[20, 25, 30].map((m) => small(`${m} min`, a.session_minutes === m, () => set("session_minutes", m)))}
-        </div>
-        <p className="muted small center">per session</p>
-      </div>,
-    },
-    {
       q: "Food",
       body: <div className="stack">
         <label className="field">Where do you buy food?<input className="input" value={a.country} placeholder="Country" onChange={(e) => set("country", e.target.value)} /></label>
         <div className="field">I don't eat
           <div className="tile-grid" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>{AVOID.map((x) => small(x, has("diet_avoid", x), () => toggleIn("diet_avoid", x)))}</div>
-        </div>
-        <div className="field">Meals a day
-          <div className="tile-grid" style={{ gridTemplateColumns: "repeat(4, minmax(0, 1fr))" }}>{[2, 3, 4, 5].map((n) => small(String(n), a.meals_per_day === n, () => set("meals_per_day", n)))}</div>
         </div>
       </div>,
       ok: a.country.trim().length >= 2,
@@ -171,7 +154,7 @@ export function Onboarding({ initial, onDone }: { initial?: Answers; onDone: () 
           {small("Nothing", !a.injuries.trim(), () => set("injuries", ""))}
           {PAINS.map((x) => small(x, has("injuries", x), () => toggleIn("injuries", x)))}
         </div>
-        <label className="field">Anything else Claude should know? (optional)<input className="input" placeholder="e.g. high blood pressure" value={a.health_notes} onChange={(e) => set("health_notes", e.target.value)} /></label>
+        <label className="field">Anything else your coach should know? (optional)<input className="input" placeholder="e.g. high blood pressure" value={a.health_notes} onChange={(e) => set("health_notes", e.target.value)} /></label>
         {err && <div className="banner error" role="alert">{err}</div>}
         {!online && <div className="banner">Connect to the internet to build your plan.</div>}
       </div>,
@@ -189,7 +172,7 @@ export function Onboarding({ initial, onDone }: { initial?: Answers; onDone: () 
       </div>
       <h1 style={{ fontSize: 36, lineHeight: 1.05 }}>{page.q}</h1>
       <div onClick={page.auto ? () => setTimeout(next, 180) : undefined}>{page.body}</div>
-      {step === 0 && <div className="row muted small"><Spark />8 quick taps. Claude builds your whole plan.</div>}
+      {step === 0 && <div className="row muted small"><Spark />7 quick steps. Your coach builds your whole plan.</div>}
       <button className="btn primary block" style={{ marginTop: "auto" }} disabled={page.ok === false || (last && !online)} onClick={next}>{last ? "Build my plan" : "Next"}</button>
     </main>
   );

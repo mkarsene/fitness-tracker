@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { estimateSessionSec } from "../../supabase/functions/_shared/logic.ts";
+import { burnKcal } from "../../supabase/functions/_shared/routine.ts";
 import { Icons, Ring, Stepper, toast } from "../components/ui.tsx";
 import { beep, type CuePrefs, keepAwake, loadCuePrefs, saveCuePrefs, say, unlock, vibrate } from "../lib/cues.ts";
 import {
-  advance, behindBySec, blocksFor, completeSet, elapsedSec, endEarly, fmtClock, type Mode, nudgeRest, pause,
-  phaseElapsedSec, phaseRemainingSec, resume, type SessionState, startSession,
+  advance, behindBySec, blocksFor, completeSet, effortSec, elapsedSec, endEarly, fmtClock, type Mode, nudgeRest, pause,
+  phaseElapsedSec, phaseRemainingSec, resume, type SessionBlock, type SessionState, startSession,
 } from "../lib/session.ts";
 import { useStore } from "../lib/store.tsx";
 import type { DailyPlan } from "../lib/types.ts";
-import { nowIso, uuid } from "../lib/util.ts";
+import { fmt, nowIso, uuid } from "../lib/util.ts";
+import { currentKg } from "../lib/energy.ts";
 
 const STORE_KEY = "fit.session";
 
@@ -29,8 +31,29 @@ function persist(s: SessionState | null) {
 
 const unitLabel = (u: "reps" | "seconds", n: number) => (u === "seconds" ? `${n} s` : `${n} reps`);
 
+/** Start screen: one line for the stretches before and after, instead of 16. */
+function groupBlocks(blocks: SessionBlock[]): { name: string; label: string }[] {
+  const out: { name: string; label: string }[] = [];
+  for (let i = 0; i < blocks.length; i++) {
+    const b = blocks[i];
+    if (b.kind !== "stretch") {
+      out.push({ name: b.name, label: b.kind === "cardio" ? `${Math.round(b.target / 60)} min` : `${b.sets} × ${unitLabel(b.unit, b.target)}` });
+      continue;
+    }
+    let n = 0, sec = 0;
+    for (; blocks[i]?.kind === "stretch"; i++) {
+      n++;
+      sec += blocks[i].target + 8;
+    }
+    i--;
+    out.push({ name: out.length ? "Long stretch" : "Warm-up stretch", label: `${n} moves · ${Math.round(sec / 60)} min` });
+  }
+  return out;
+}
+
 export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: Mode; onClose: () => void }) {
-  const { today, save, progress } = useStore();
+  const { snap, today, save, progress } = useStore();
+  const kg = currentKg(snap);
   const [s, setS] = useState<SessionState | null>(() => loadSavedSession(today));
   const [now, setNow] = useState(Date.now());
   const [prefs, setPrefs] = useState<CuePrefs>(loadCuePrefs);
@@ -41,6 +64,7 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
   const lastTick = useRef("");
   const lastPhase = useRef("");
   const lastNote = useRef(0);
+  const fresh = useRef(false); // started now, not restored
 
   const blocks = useMemo(() => blocksFor(plan.blocks, mode), [plan.blocks, mode]);
   const planned = useMemo(() => estimateSessionSec({ warmup: plan.warmup, cooldown: plan.cooldown, blocks: blocks }), [plan, blocks]);
@@ -83,19 +107,22 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
     if (lastPhase.current === key) return;
     const first = lastPhase.current === "";
     lastPhase.current = key;
-    if (first && s.phase !== "warmup") return; // restored session: stay quiet
+    if (first && (s.phase !== "warmup" && !fresh.current)) return; // restored session: stay quiet
     const b = s.blocks[s.blockIdx];
     if (s.phase === "work") {
       setReps(b.target);
       beep(prefs, "go");
       vibrate(prefs, 300);
-      say(prefs, `${b.name}. Set ${s.setIdx + 1} of ${s.plannedSets[s.blockIdx]}. ${b.unit === "seconds" ? `Hold ${b.target} seconds` : `${b.target} reps`}.`);
+      const sets = s.plannedSets[s.blockIdx];
+      const amount = b.kind === "cardio" ? `${Math.round(b.target / 60)} minutes` : b.unit === "seconds" ? `${b.target} seconds` : `${b.target} reps`;
+      // Stretches were already announced during the short switch.
+      if (b.kind !== "stretch" || s.blockIdx === 0) say(prefs, `${b.name}. ${sets > 1 ? `Set ${s.setIdx + 1} of ${sets}. ` : ""}${amount}.`);
     } else if (s.phase === "rest") {
       beep(prefs, "end");
       vibrate(prefs, [100, 60, 100]);
       const nextSame = s.setIdx + 1 < s.plannedSets[s.blockIdx];
       const nb = nextSame ? b : s.blocks[s.blockIdx + 1];
-      say(prefs, `Rest ${s.phaseLengthSec} seconds. Next: ${nb?.name ?? "cool down"}.`);
+      say(prefs, `${nb?.kind === "stretch" ? "" : `Rest ${s.phaseLengthSec} seconds. `}Next: ${nb?.name ?? "cool down"}.`);
     } else if (s.phase === "cooldown") {
       beep(prefs, "end");
       say(prefs, "Great work. Cool down.");
@@ -115,15 +142,19 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
   const setPref = (k: keyof CuePrefs) => {
     const p = { ...prefs, [k]: !prefs[k] };
     setPrefs(p);
+    if (s) unlock(p);
     saveCuePrefs(p);
   };
 
   function start() {
-    unlock();
+    unlock(prefs);
+    fresh.current = true;
     const t = Date.now();
     setS(startSession({ date: today, mode, allottedMin: plan.duration_min, blocks, warmup: plan.warmup.length > 0, cooldown: plan.cooldown.length > 0, now: t }));
     setNow(t);
   }
+
+  const burned = s ? burnKcal(kg, effortSec(s, s.phase === "done" ? s.phaseStartedAt : now)) : 0;
 
   async function finish() {
     if (!s) return;
@@ -135,12 +166,12 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
       unit: b.unit,
       target: b.target,
       sets: s.logs[i],
-    })).filter((e) => e.sets.length > 0);
+    })).filter((e, i) => e.sets.length > 0 && s.blocks[i].kind !== "stretch");
     await save("workouts", {
       id: uuid(), date: s.date, mode: s.mode, skipped: false, effort,
-      duration_min: Math.max(1, Math.round(elapsedSec(s, Date.now()) / 60)),
+      duration_min: Math.max(1, Math.round(elapsedSec(s, s.phaseStartedAt) / 60)),
       notes: [notes.trim(), ...s.notes].filter(Boolean).join(" ").slice(0, 2000) || null,
-      entries, updated_at: nowIso(), deleted: false,
+      entries, kcal: burned, updated_at: nowIso(), deleted: false,
     });
     persist(null);
     setSaving(false);
@@ -163,13 +194,13 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
           <button className="round" aria-label="Close" onClick={onClose}>{Icons.close(18)}</button>
         </div>
         <div className="card stack" style={{ gap: 10 }}>
-          {blocks.map((b, i) => (
+          {groupBlocks(blocks).map((b, i) => (
             <div key={i} className="between">
               <b>{b.name}</b>
-              <span className="pill" style={{ minHeight: 30, display: "inline-flex", alignItems: "center" }}>{b.sets} × {unitLabel(b.unit, b.target)}</span>
+              <span className="pill" style={{ minHeight: 30, display: "inline-flex", alignItems: "center" }}>{b.label}</span>
             </div>
           ))}
-          <div className="tiny muted">Warm-up, rests and cool-down included · about {Math.round(planned / 60)} min</div>
+          <div className="tiny muted">Rests included · about {Math.round(planned / 60)} min</div>
         </div>
         <div className="grid3">
           <button className="chip" aria-pressed={prefs.beep} onClick={() => setPref("beep")}>Beeps</button>
@@ -182,7 +213,8 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
   }
 
   const b = s.blocks[s.blockIdx];
-  const used = elapsedSec(s, now);
+  const used = elapsedSec(s, s.phase === "done" ? s.phaseStartedAt : now);
+  const stretchCount = s.blocks.filter((x) => x.kind === "stretch").length;
   const behind = behindBySec(s, now);
   const left = phaseRemainingSec(s, now);
   const nextSame = s.setIdx + 1 < s.plannedSets[s.blockIdx];
@@ -195,10 +227,12 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
       <div className="player start">
         <h1 style={{ fontSize: 30 }}>Workout done · {fmtClock(used)}</h1>
         <div className="card">
-          {s.blocks.map((bk, i) => (
+          <div className="list-item"><span>Burned (estimate)</span><b>{fmt(burned)} kcal</b></div>
+          {stretchCount > 0 && <div className="list-item"><span>Stretches</span><span className="muted">{s.blocks.filter((bk, i) => bk.kind === "stretch" && s.logs[i].length).length} of {stretchCount}</span></div>}
+          {s.blocks.map((bk, i) => bk.kind === "stretch" ? null : (
             <div key={i} className="list-item">
               <span>{bk.name}</span>
-              <span className="muted">{s.logs[i].length ? s.logs[i].join(" / ") + (bk.unit === "seconds" ? " s" : "") : "not done"}</span>
+              <span className="muted">{bk.kind === "cardio" && s.logs[i].length ? fmtClock(s.logs[i][0]) + " min" : s.logs[i].length ? s.logs[i].join(" / ") + (bk.unit === "seconds" ? " s" : "") : "not done"}</span>
             </div>
           ))}
         </div>
@@ -218,7 +252,7 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
   const cls = s.phase === "rest" ? "rest" : s.phase === "warmup" ? "warm" : s.phase === "cooldown" ? "cool" : "";
   const total = s.phaseLengthSec ?? 0;
   const ringVal = s.phaseLengthSec ? (left ?? 0) / total : 1;
-  const label = s.phase === "warmup" ? "WARM-UP" : s.phase === "cooldown" ? "COOL-DOWN" : s.phase === "rest" ? (nextSame ? "REST" : "NEXT UP") : `SET ${s.setIdx + 1} OF ${s.plannedSets[s.blockIdx]}`;
+  const label = s.phase === "warmup" ? "WARM-UP" : s.phase === "cooldown" ? "COOL-DOWN" : s.phase === "rest" ? (nextSame ? "REST" : "NEXT UP") : b.kind === "stretch" ? "STRETCH" : b.kind === "cardio" ? "CARDIO" : `SET ${s.setIdx + 1} OF ${s.plannedSets[s.blockIdx]}`;
   const heading = s.phase === "warmup" ? "Warm up" : s.phase === "cooldown" ? "Cool down" : s.phase === "rest" ? (nb?.name ?? "Cool down") : b.name;
 
   return (
@@ -228,7 +262,7 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
           persist(pause(s, Date.now()));
           onClose();
         }}>{Icons.close(18)}</button>
-        <div className="segs" style={{ gridTemplateColumns: `repeat(${s.blocks.length}, minmax(0, 1fr))` }} aria-label={`Exercise ${s.blockIdx + 1} of ${s.blocks.length}`}>
+        <div className="segs" style={{ gridTemplateColumns: `repeat(${s.blocks.length}, minmax(0, 1fr))`, gap: s.blocks.length > 8 ? 2 : undefined }} aria-label={`Exercise ${s.blockIdx + 1} of ${s.blocks.length}`}>
           {s.blocks.map((_, i) => <i key={i} className={i <= s.blockIdx && s.phase !== "warmup" ? "on" : ""} />)}
         </div>
         <span style={{ fontWeight: 700, fontVariantNumeric: "tabular-nums", color: behind > 30 ? "var(--sun)" : undefined }}>{fmtClock(Math.max(0, s.allottedSec - used))}</span>
@@ -253,7 +287,7 @@ export function SessionPlayer({ plan, mode, onClose }: { plan: DailyPlan; mode: 
 
       <div className="center sub small">
         {s.phase === "work" ? b.cues.slice(0, 2).join(" · ")
-          : s.phase === "rest" && nb ? `${nextSame ? `Set ${s.setIdx + 2}` : "Set 1"} · ${unitLabel(nb.unit, nb.target)}`
+          : s.phase === "rest" && nb ? `${nb.sets > 1 ? `Set ${nextSame ? s.setIdx + 2 : 1} · ` : ""}${nb.kind === "cardio" ? `${Math.round(nb.target / 60)} min` : unitLabel(nb.unit, nb.target)}`
           : s.phase === "warmup" ? plan.warmup.join(" · ")
           : s.phase === "cooldown" ? plan.cooldown.join(" · ") : ""}
       </div>

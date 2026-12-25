@@ -1,5 +1,5 @@
 import type { Progress } from "../../supabase/functions/_shared/logic.ts";
-import type { BodyWeight, DailyPlan, Meal, Onboarding, Plan, Reminders, Workout } from "../../supabase/functions/_shared/schemas.ts";
+import type { BodyWeight, DailyPlan, Meal, Onboarding, Plan, Reminders, Routine, Workout } from "../../supabase/functions/_shared/schemas.ts";
 
 export type * from "../../supabase/functions/_shared/schemas.ts";
 export type { Progress, LadderProgress } from "../../supabase/functions/_shared/logic.ts";
@@ -29,6 +29,7 @@ export interface Snapshot {
   progress: Progress | null;
   daily: DailyRow | null;
   reminders: Reminders;
+  routine?: Routine; // missing in snapshots cached by an older version
   push: { vapid_public_key: string | null; subscriptions: number };
   totals?: { workouts: number; meals: number; weigh_days: number };
   workouts: Workout[];

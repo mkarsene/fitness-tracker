@@ -86,15 +86,17 @@ export const WARMUP_SEC = 150;
 export const COOLDOWN_SEC = 120;
 export const SWITCH_SEC = 30; // moving from one exercise to the next
 export const MIN_REST_SEC = 30;
+/** Seconds to get to this block: stretches flow into each other, exercises need more time. */
+export const switchSec = (b: { kind?: "strength" | "stretch" | "cardio" }) => (b.kind === "stretch" ? 8 : SWITCH_SEC);
 
-type TimedBlock = { sets: number; target: number; unit: "reps" | "seconds"; rest_sec: number };
+type TimedBlock = { kind?: "strength" | "stretch" | "cardio";  sets: number; target: number; unit: "reps" | "seconds"; rest_sec: number };
 export const workSec = (b: { target: number; unit: "reps" | "seconds" }) => (b.unit === "seconds" ? b.target : b.target * SEC_PER_REP);
 
 /** Planned length of a session in seconds: warm-up + sets + rests between sets + switches + cool-down. */
 export function estimateSessionSec(d: { warmup: string[]; cooldown: string[]; blocks: TimedBlock[] }): number {
   let t = (d.warmup.length ? WARMUP_SEC : 0) + (d.cooldown.length ? COOLDOWN_SEC : 0);
   d.blocks.forEach((b, i) => {
-    t += b.sets * workSec(b) + Math.max(0, b.sets - 1) * b.rest_sec + (i > 0 ? SWITCH_SEC : 0);
+    t += b.sets * workSec(b) + Math.max(0, b.sets - 1) * b.rest_sec + (i > 0 ? switchSec(b) : 0);
   });
   return t;
 }
@@ -114,42 +116,35 @@ export function fallbackDaily(
   workouts: Workout[],
   date: string,
   reason: string,
+  minutes = plan.schedule.session_minutes,
 ): DailyPlan {
   const isTraining = plan.schedule.training_weekdays.includes(weekday(date));
-  const yesterday = addDays(date, -1);
-  const missedYesterday = plan.schedule.training_weekdays.includes(weekday(yesterday)) &&
-    !workouts.some((w) => w.date === yesterday && !w.deleted && !w.skipped);
+  // Was the last scheduled session missed?
+  const last = [1, 2, 3, 4, 5, 6, 7].map((n) => addDays(date, -n)).find((d) => plan.schedule.training_weekdays.includes(weekday(d)));
+  const missedLast = !!last && workouts.some((w) => w.date < last && !w.deleted) && !workouts.some((w) => w.date >= last && w.date < date && !w.deleted && !w.skipped);
   const food = { kcal: plan.targets.kcal, protein_g: plan.targets.protein_g, focus: "Stick to your meal plan; hit protein first." };
 
   if (!isTraining) {
     return {
-      session_type: missedYesterday ? "training" : "recovery",
-      duration_min: missedYesterday ? Math.min(plan.schedule.session_minutes, 20) : 10,
-      note: missedYesterday
-        ? `${reason} You missed yesterday's session, so here is a short, easy catch-up.`
-        : `${reason} Rest day: an easy 10-minute mobility routine keeps you moving.`,
-      warmup: [],
-      blocks: missedYesterday ? blocksFor(plan, progress, -1, Math.min(plan.schedule.session_minutes, 20)) : [],
-      cooldown: missedYesterday ? ["2 min easy stretching"] : ["Neck & shoulder circles, 1 min", "Hip flexor stretch, 1 min/side", "Cat-cow, 1 min", "Deep squat hold, 1 min", "10-20 min walk if you can"],
-      food,
-      suggest_replan: false,
+      session_type: "recovery", duration_min: 0, note: `${reason} Stretching and easy cardio keep you moving between training days.`,
+      warmup: [], blocks: [], cooldown: [], food, suggest_replan: false,
     };
   }
   return {
     session_type: "training",
-    duration_min: plan.schedule.session_minutes,
-    note: missedYesterday
-      ? `${reason} Yesterday was missed, so today is one set lighter to ease back in.`
+    duration_min: minutes,
+    note: missedLast
+      ? `${reason} The last session was missed, so today is one set lighter to ease back in.`
       : `${reason} Standard session at your current levels.`,
     warmup: ["Arm circles + shoulder rolls, 1 min", "Bodyweight squats x10", "Scap pull-ups or band pull-aparts x10", "Plank 20 s"],
-    blocks: blocksFor(plan, progress, missedYesterday ? -1 : 0),
+    blocks: blocksFor(plan, progress, missedLast ? -1 : 0, minutes),
     cooldown: ["Chest/doorway stretch, 30 s", "Hamstring stretch, 30 s/side", "Dead hang or child's pose, 30 s"],
     food,
     suggest_replan: false,
   };
 }
 
-function blocksFor(plan: Plan, progress: Progress, setDelta: number, minutes = plan.schedule.session_minutes) {
+function blocksFor(plan: Plan, progress: Progress, setDelta: number, minutes: number) {
   const blocks = plan.ladders.map((l) => {
     const idx = progress[l.id]?.step_index ?? l.start_step;
     const s = l.steps[idx];

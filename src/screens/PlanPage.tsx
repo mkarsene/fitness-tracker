@@ -28,14 +28,14 @@ export function PlanPage() {
         <span className="pill sun">{p.schedule.training_weekdays.length}× / week · {p.schedule.session_minutes} min</span>
       </div>
       <PlanDetails row={{ ...snap.active, baseline }} />
-      <button className="btn violet block" disabled={!online} onClick={() => setOpen(true)}>Ask Claude to re-plan</button>
+      <button className="btn violet block" disabled={!online} onClick={() => setOpen(true)}>Ask for a new plan</button>
       {open && (
         <Sheet title="Re-plan" onClose={() => setOpen(false)}>
           <label className="field">Anything to change? (optional)
             <textarea className="input" rows={2} placeholder="too easy · travelling 2 weeks · no fish" value={note} onChange={(e) => setNote(e.target.value)} />
           </label>
           {err && <div className="banner error">{err}</div>}
-          {busy ? <Spinner label="Claude is on it…" /> : (
+          {busy ? <Spinner label="Your coach is on it…" /> : (
             <button className="btn violet block" onClick={async () => {
               setBusy(true);
               setErr(null);

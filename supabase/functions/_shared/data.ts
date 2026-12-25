@@ -1,6 +1,7 @@
 import { sql } from "./db.ts";
 import { computeProgress, localDate, type Progress } from "./logic.ts";
-import type { BodyWeight, DailyPlan, Meal, Onboarding, Plan, Reminders, Workout } from "./schemas.ts";
+import { applyRoutine, DEFAULT_ROUTINE } from "./routine.ts";
+import { type BodyWeight, type DailyPlan, type Meal, type Onboarding, type Plan, type Reminders, Routine, type Workout } from "./schemas.ts";
 
 export interface LogBatch { workouts: Workout[]; weights: BodyWeight[]; meals: Meal[] }
 
@@ -20,11 +21,18 @@ export async function getProfile(): Promise<{ answers: Onboarding; timezone: str
   return (row as { answers: Onboarding; timezone: string } | undefined) ?? null;
 }
 
+export async function getRoutine(): Promise<Routine> {
+  const [row] = await sql`select routine from settings where id = 1`;
+  const r = Routine.safeParse(row?.routine);
+  return r.success ? r.data : DEFAULT_ROUTINE;
+}
+
+/** The plan with your fixed menu and week applied, so every reader sees the same targets. */
 export async function getPlan(status: "active" | "proposed"): Promise<PlanRow | null> {
   const [row] = await sql<PlanRow[]>`
     select id, status, source, plan, change_summary, baseline, activated_at, created_at
     from plan_versions where status = ${status} order by id desc limit 1`;
-  return row ?? null;
+  return row ? { ...row, plan: applyRoutine(row.plan, await getRoutine()) } : null;
 }
 
 export async function getSettings(): Promise<{ reminders: Reminders; sent: Record<string, string> }> {
@@ -37,7 +45,7 @@ const iso = (d: unknown) => (d instanceof Date ? d.toISOString() : String(d));
 export async function recentLogs(days: number, today: string) {
   const since = new Date(Date.parse(today + "T00:00:00Z") - days * 86_400_000).toISOString().slice(0, 10);
   const [workouts, weights, meals] = await Promise.all([
-    sql`select id, date, mode, skipped, effort, duration_min, notes, entries, updated_at, deleted
+    sql`select id, date, mode, skipped, effort, duration_min, notes, entries, kcal, updated_at, deleted
         from workouts where date >= ${since} and not deleted order by date`,
     sql`select id, date, kg, updated_at, deleted from body_weights where date >= ${since} and not deleted order by date`,
     sql`select id, date, meal_type, description, kcal, protein_g, advice, updated_at, deleted
@@ -52,9 +60,9 @@ export async function recentLogs(days: number, today: string) {
 
 export async function workoutsSince(since: string | null): Promise<Workout[]> {
   const rows = since
-    ? await sql`select id, date, mode, skipped, effort, duration_min, notes, entries, updated_at, deleted
+    ? await sql`select id, date, mode, skipped, effort, duration_min, notes, entries, kcal, updated_at, deleted
                 from workouts where not deleted and date >= ${since}`
-    : await sql`select id, date, mode, skipped, effort, duration_min, notes, entries, updated_at, deleted
+    : await sql`select id, date, mode, skipped, effort, duration_min, notes, entries, kcal, updated_at, deleted
                 from workouts where not deleted`;
   return rows.map((w) => ({ ...w, updated_at: iso(w.updated_at) })) as unknown as Workout[];
 }
@@ -79,7 +87,7 @@ export async function bootstrap() {
   const profile = await getProfile();
   const tz = profile?.timezone ?? "UTC";
   const today = localDate(tz);
-  const [active, proposed, settings, logs, daily, subs, totals] = await Promise.all([
+  const [active, proposed, settings, logs, daily, subs, totals, routine] = await Promise.all([
     getPlan("active"),
     getPlan("proposed"),
     getSettings(),
@@ -91,6 +99,7 @@ export async function bootstrap() {
       (select count(*)::int from workouts where not deleted and not skipped) as workouts,
       (select count(*)::int from meals where not deleted) as meals,
       (select count(distinct date)::int from body_weights where not deleted) as weigh_days`,
+    getRoutine(),
   ]);
   return {
     today,
@@ -100,6 +109,7 @@ export async function bootstrap() {
     progress: await progressFor(active, tz),
     daily,
     reminders: settings.reminders,
+    routine,
     totals: totals[0],
     push: { vapid_public_key: Deno.env.get("VAPID_PUBLIC_KEY") ?? null, subscriptions: subs[0].n },
     ...logs,
@@ -113,12 +123,12 @@ export async function saveLogs(b: LogBatch): Promise<void> {
     // Last write wins by updated_at, so an old offline copy never overwrites a newer one.
     for (const w of b.workouts) {
       await tx`
-        insert into workouts (id, date, mode, skipped, effort, duration_min, notes, entries, updated_at, deleted)
+        insert into workouts (id, date, mode, skipped, effort, duration_min, notes, entries, kcal, updated_at, deleted)
         values (${w.id}, ${w.date}, ${w.mode}, ${w.skipped}, ${w.effort}, ${w.duration_min}, ${w.notes},
-                ${tx.json(w.entries as never)}, ${w.updated_at}, ${w.deleted})
+                ${tx.json(w.entries as never)}, ${w.kcal ?? null}, ${w.updated_at}, ${w.deleted})
         on conflict (id) do update set date = excluded.date, mode = excluded.mode, skipped = excluded.skipped,
           effort = excluded.effort, duration_min = excluded.duration_min, notes = excluded.notes,
-          entries = excluded.entries, updated_at = excluded.updated_at, deleted = excluded.deleted
+          entries = excluded.entries, kcal = excluded.kcal, updated_at = excluded.updated_at, deleted = excluded.deleted
         where workouts.updated_at <= excluded.updated_at`;
     }
     for (const w of b.weights) {

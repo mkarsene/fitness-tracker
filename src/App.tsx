@@ -3,6 +3,7 @@ import { StatusBanner, Spinner, TabBar, ToastHost, useHashTab } from "./componen
 import { useStore } from "./lib/store.tsx";
 import { Coach } from "./screens/Coach.tsx";
 import { Home } from "./screens/Home.tsx";
+import { Meals } from "./screens/Meals.tsx";
 import { Login } from "./screens/Login.tsx";
 import { Onboarding } from "./screens/Onboarding.tsx";
 import { PlanReview } from "./screens/PlanReview.tsx";
@@ -62,6 +63,7 @@ export function App() {
         <main className="screen">
           <StatusBanner online={s.online} pending={s.pending} syncing={s.syncing} error={s.lastError} />
           {tab === "home" && <Home />}
+          {tab === "meals" && <Meals />}
           {tab === "coach" && <Coach />}
           {tab === "you" && <You />}
           {tab === "plan" && <PlanPage />}

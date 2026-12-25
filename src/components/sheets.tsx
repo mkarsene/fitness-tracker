@@ -96,7 +96,7 @@ export function MealEditor({ initial, onClose, onSaved }: { initial: Partial<Mea
         <label className="field">kcal<input className="input" inputMode="numeric" value={m.kcal ?? ""} onChange={(e) => setM({ ...m, kcal: num(e.target.value) })} /></label>
         <label className="field">Protein g<input className="input" inputMode="numeric" value={m.protein_g ?? ""} onChange={(e) => setM({ ...m, protein_g: num(e.target.value) })} /></label>
       </div>
-      <p className="tiny muted">Don't know the numbers? Leave them empty, or snap a photo instead and Claude fills them in.</p>
+      <p className="tiny muted">Don't know the numbers? Leave them empty, or snap a photo instead and the app fills them in.</p>
       <button className="btn primary block" disabled={!m.description?.trim()} onClick={saveIt}>Save</button>
       {initial.id && <button className="btn danger block" onClick={async () => {
         await save("meals", { ...(initial as Meal), deleted: true, updated_at: nowIso() });

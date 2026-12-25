@@ -1,4 +1,4 @@
-// Local stand-in for the Anthropic Messages API, for end-to-end tests without
+// Local stand-in for the Anthropic, OpenAI (/openai) and Gemini (/gemini) APIs, for end-to-end tests without
 // spending tokens. Point the Edge Functions at it with ANTHROPIC_BASE_URL.
 // It records every request to MOCK_LOG (JSON lines) so tests can inspect them.
 import http from "node:http";
@@ -84,7 +84,7 @@ const PLAN = {
 };
 
 function daily(sys, body) {
-  const userText = JSON.stringify(body.messages);
+  const userText = JSON.stringify(body.messages ?? body);
   const training = /Scheduled training today: yes/.test(userText);
   return {
     session_type: training ? "training" : "recovery",
@@ -154,10 +154,52 @@ function coach(body, res) {
   res.end(JSON.stringify({ id: "msg_mock", type: "message", role: "assistant", model: body.model, content, stop_reason: stop, stop_sequence: null, usage: { input_tokens: 100, output_tokens: 50 } }));
 }
 
+const send = (res, status, body) => {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(body));
+};
+const answerFor = (sys, body) => (sys.includes("create or revise") ? PLAN : sys.includes("plan just TODAY") ? daily(sys, body) : sys.includes("Read it into a food log entry") ? SCAN : MEAL);
+const log = (req, body) => fs.appendFileSync(LOG, JSON.stringify({ url: req.url, headers: req.headers, body }) + "\n");
+const SQL = { sql: "select date, kg from body_weights where not deleted order by date", purpose: "Checked your weigh-ins" };
+
+function openai(req, raw, res) {
+  if (req.headers.authorization !== "Bearer openai-good-key-1234") return send(res, 401, { error: { message: "Incorrect API key provided" } });
+  if (req.method === "GET") return send(res, 200, { data: ["gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-audio", "gpt-6.2-sol-2026-09-01", "text-embedding-4", "gpt-4o"].map((id, i) => ({ id, created: 100 - i })) });
+  const body = JSON.parse(raw);
+  log(req, body);
+  const msg = (text) => ({ type: "message", role: "assistant", content: [{ type: "output_text", text }] });
+  let output;
+  if (body.tools) {
+    const result = body.input.find((i) => i.type === "function_call_output");
+    if (result && !body.input.some((i) => i.type === "reasoning")) return send(res, 400, { error: { message: "reasoning item missing" } });
+    output = result ? [msg(`Result: ${result.output}`)] : [{ type: "reasoning", id: "rs_1", summary: [] }, { type: "function_call", call_id: "call_1", name: "query_database", arguments: JSON.stringify(SQL) }];
+  } else output = [msg(JSON.stringify(answerFor(body.instructions, body)))];
+  send(res, 200, { status: "completed", output });
+}
+
+function gemini(req, raw, res) {
+  if (req.headers["x-goog-api-key"] !== "gemini-good-key-5678") return send(res, 400, { error: { message: "API key not valid. Please pass a valid API key." } });
+  if (req.method === "GET") return send(res, 200, { models: ["gemini-3.8-flash", "gemini-3.8-pro", "gemini-3-tts", "text-embedding"].map((id) => ({ name: `models/${id}`, displayName: id, supportedGenerationMethods: ["generateContent"] })) });
+  const body = JSON.parse(raw);
+  log(req, body);
+  let parts;
+  if (body.tools) {
+    const result = body.contents.flatMap((c) => c.parts).find((p) => p.functionResponse);
+    if (result && !body.contents.some((c) => c.parts.some((p) => p.thoughtSignature === "sig"))) return send(res, 400, { error: { message: "missing thought_signature" } });
+    parts = result ? [{ text: `Result: ${result.functionResponse.response.result}` }] : [{ thoughtSignature: "sig", functionCall: { id: "f1", name: "query_database", args: SQL } }];
+  } else parts = [{ text: "thinking", thought: true }, { text: JSON.stringify(answerFor(body.systemInstruction.parts[0].text, body)) }];
+  send(res, 200, { candidates: [{ content: { role: "model", parts }, finishReason: "STOP" }] });
+}
+
 http.createServer((req, res) => {
   let raw = "";
   req.on("data", (c) => (raw += c));
   req.on("end", () => {
+    if (req.url.startsWith("/openai/")) return openai(req, raw, res);
+    if (req.url.startsWith("/gemini/")) return gemini(req, raw, res);
+    if (req.method === "GET" && req.url.startsWith("/v1/models")) {
+      return send(res, 200, { data: [{ type: "model", id: "claude-sonnet-5-5", display_name: "Claude Sonnet 5.5", created_at: "2026-01-01T00:00:00Z" }], has_more: false, first_id: null, last_id: null });
+    }
     if (req.method !== "POST" || !req.url.startsWith("/v1/messages")) {
       res.writeHead(404).end();
       return;

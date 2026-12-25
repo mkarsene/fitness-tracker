@@ -70,10 +70,13 @@ describe("fallback daily plan", () => {
     expect(checkDaily(d, plan, 25)).toBeNull();
   });
   it("eases back after a missed training day", () => {
-    const tue = "2026-12-15"; // Monday missed; Tuesday not scheduled -> short catch-up
-    const d = fallbackDaily(plan, computeProgress(plan.ladders, null, []), [], tue, "x");
+    const wed = "2026-12-16"; // Friday done, Monday missed
+    const d = fallbackDaily(plan, computeProgress(plan.ladders, null, []), [w("2026-12-11", [5, 5, 5])], wed, "x");
     expect(d.note).toMatch(/missed/);
     expect(d.blocks[0].sets).toBe(2);
+  });
+  it("adds no strength work on other days", () => {
+    expect(fallbackDaily(plan, computeProgress(plan.ladders, null, []), [], "2026-12-15", "x").blocks).toEqual([]);
   });
 });
 

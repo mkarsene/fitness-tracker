@@ -1,18 +1,19 @@
 // Timed session engine: pure functions over a serialisable state, driven by timestamps
 // (not interval counts), so it stays correct when the phone sleeps or the tab is in the background.
-import { COOLDOWN_SEC, MIN_REST_SEC, SWITCH_SEC, WARMUP_SEC, workSec } from "../../supabase/functions/_shared/logic.ts";
+import { COOLDOWN_SEC, MIN_REST_SEC, switchSec, WARMUP_SEC, workSec } from "../../supabase/functions/_shared/logic.ts";
 import type { DailyBlock } from "./types.ts";
 
 export type Mode = "home" | "travel";
 export type Phase = "warmup" | "work" | "rest" | "cooldown" | "done";
 
 export interface SessionBlock {
+  kind?: DailyBlock["kind"];
   ladder_id: string | null;
   name: string;
   unit: "reps" | "seconds";
   target: number;
   sets: number; // planned at start
-  rest_sec: number; // Claude's rest for this exercise
+  rest_sec: number; // the coach's rest for this exercise
   cues: string[];
 }
 
@@ -33,7 +34,7 @@ export interface SessionState {
   pausedAt: number | null;
   pausedMs: number; // total paused time
   plannedSets: number[]; // can shrink when running behind
-  restFactor: number; // 1 = Claude's rests; < 1 when shortened
+  restFactor: number; // 1 = the coach's rests; < 1 when shortened
   logs: number[][]; // reps or seconds per completed set, per block
   notes: string[]; // auto-adjust messages
 }
@@ -41,7 +42,7 @@ export interface SessionState {
 export function blocksFor(dailyBlocks: DailyBlock[], mode: Mode): SessionBlock[] {
   return dailyBlocks.map((b) => {
     const v = mode === "home" ? b : { ...b, ...b.travel };
-    return { ladder_id: b.ladder_id, name: v.name, unit: v.unit, target: v.target, sets: v.sets, rest_sec: b.rest_sec, cues: v.cues };
+    return { kind: b.kind, ladder_id: b.ladder_id, name: v.name, unit: v.unit, target: v.target, sets: v.sets, rest_sec: b.rest_sec, cues: v.cues };
   });
 }
 
@@ -89,7 +90,7 @@ function plannedRemaining(s: SessionState): number {
       t += n * (w + r);
     } else {
       const n = i === s.blockIdx ? s.plannedSets[i] - s.setIdx : s.plannedSets[i];
-      t += n * w + Math.max(0, n - 1) * r + (i > s.blockIdx ? SWITCH_SEC : 0);
+      t += n * w + Math.max(0, n - 1) * r + (i > s.blockIdx ? switchSec(s.blocks[i]) : 0);
     }
   }
   return t;
@@ -98,7 +99,7 @@ function plannedRemaining(s: SessionState): number {
 /**
  * Keeps the session inside the allotted time. Called at each set boundary.
  * 1) shorten rests (never below 30 s); 2) if still over, drop the last set of the exercise with
- * the most sets left (never below 1 set). Restores Claude's rests when back on time.
+ * the most sets left (never below 1 set). Restores the coach's rests when back on time.
  */
 export function adjustToTime(s: SessionState, now: number): SessionState {
   const left = s.allottedSec - elapsedSec(s, now);
@@ -167,7 +168,7 @@ export function completeSet(s0: SessionState, amount: number, now: number): Sess
   s = adjustToTime(s, now);
   // Re-check after adjusting: the current block may now have fewer sets.
   const nowLast = s.setIdx + 1 >= s.plannedSets[s.blockIdx];
-  const rest = nowLast ? SWITCH_SEC : restFor(s, s.blockIdx);
+  const rest = nowLast ? switchSec(s.blocks[s.blockIdx + 1]) : restFor(s, s.blockIdx);
   return { ...s, phaseLengthSec: rest };
 }
 
@@ -218,6 +219,19 @@ export function behindBySec(s: SessionState, now: number): number {
     return used + (phaseRemainingSec(s, now) ?? 0) + plannedRemaining({ ...s, phase: "work", blockIdx: 0, setIdx: 0 }) - s.allottedSec;
   }
   return used + Math.max(0, plannedRemaining(s) - phaseElapsedSec(s, now)) - s.allottedSec;
+}
+
+/** Seconds actually spent per kind of work, to estimate the calories burned. */
+export function effortSec(s: SessionState, now: number): { strength: number; cardio: number; stretch: number } {
+  const out = { strength: 0, cardio: 0, stretch: 0 };
+  s.blocks.forEach((b, i) => {
+    if (b.kind === "cardio" || b.kind === "stretch") out[b.kind] += s.logs[i].reduce((a, x) => a + x, 0);
+    else out.strength += s.logs[i].reduce((a, x) => a + (b.unit === "seconds" ? x : workSec({ target: x, unit: "reps" })) + b.rest_sec, 0);
+  });
+  const el = elapsedSec(s, now), sum = out.strength + out.cardio + out.stretch;
+  // Never count more time than the session really took.
+  const f = sum > el && sum > 0 ? el / sum : 1;
+  return { strength: out.strength * f, cardio: out.cardio * f, stretch: out.stretch * f };
 }
 
 export const fmtClock = (sec: number) => {

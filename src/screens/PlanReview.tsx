@@ -113,7 +113,7 @@ export function PlanReview({ row, first, onClose }: { row: PlanRow; first?: bool
         <textarea className="input" rows={2} placeholder="e.g. no fish, train on Sunday instead, less rice" value={note} onChange={(e) => setNote(e.target.value)} />
       </label>
       {err && <div className="banner error" role="alert">{err}</div>}
-      {busy === "revise" && <Spinner label="Claude is revising your plan…" />}
+      {busy === "revise" && <Spinner label="Your coach is revising your plan…" />}
       <div className="row">
         <button className="btn grow" disabled={!online || !!busy || !note.trim()} onClick={() => act("revise")}>Ask for changes</button>
         <button className="btn primary grow" disabled={!online || !!busy} onClick={() => act("accept")}>{busy === "accept" ? <span className="spinner" /> : "Accept plan"}</button>
