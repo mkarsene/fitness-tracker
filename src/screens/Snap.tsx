@@ -135,7 +135,7 @@ export function Snap() {
       {!photo && !typing && (
         <>
           <div className="frame" aria-hidden="true"><i /><i /><i /><i /></div>
-          <div className="hint"><span>Snap your plate. Claude does the rest.</span></div>
+          <div className="hint"><span>Snap your plate. Your coach does the rest.</span></div>
           <div className="bottom">
             <button className="gallery" aria-label="Pick from photos" onClick={() => fileRef.current?.click()}>
               <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 16l5-5 5 5 3-3 5 5" /></svg>
@@ -194,7 +194,7 @@ export function Snap() {
           <label className="field"><span className="sr-only">Describe your meal</span>
             <textarea className="input" rows={3} autoFocus placeholder="e.g. chicken wrap and an apple" value={text} onChange={(e) => setText(e.target.value)} />
           </label>
-          <button className="btn violet block" disabled={!text.trim() || !online} onClick={() => void scan(null, text)}>Let Claude count it</button>
+          <button className="btn violet block" disabled={!text.trim() || !online} onClick={() => void scan(null, text)}>Count it for me</button>
           <button className="btn block" onClick={() => setManual({ meal_type: meal, description: text })}>I'll enter the numbers</button>
           {!online && <p className="tiny muted center">Offline: enter the numbers yourself; it syncs later.</p>}
         </Sheet>

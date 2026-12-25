@@ -7,8 +7,9 @@ import { sql } from "../_shared/db.ts";
 import { acceptPlan, dailyReview, generatePlan, mealAdvice, mealScan, rejectPlan } from "../_shared/features.ts";
 import { corsHeaders, HttpError, json, readJson } from "../_shared/http.ts";
 import { sendPush } from "../_shared/push.ts";
+import { aiOptions, removeKey, saveChoice, saveKey } from "../_shared/ai.ts";
 import { chat, chatHistory, clearChat, undoAction } from "../_shared/coach.ts";
-import { MealType, Onboarding, Reminders, SyncBody } from "../_shared/schemas.ts";
+import { AiChoice, MealType, Onboarding, Reminders, Routine, SyncBody } from "../_shared/schemas.ts";
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body);
@@ -31,7 +32,8 @@ const Advice = z.object({
     data: z.string().max(5_000_000).regex(/^[A-Za-z0-9+/=]+$/),
   }).nullable().optional(),
 }).refine((v) => v.text.trim() || v.image, "Add a photo or some text.");
-const Settings = z.object({ timezone: z.string().min(1).max(64).optional(), reminders: Reminders.optional() });
+const Settings = z.object({ timezone: z.string().min(1).max(64).optional(), reminders: Reminders.optional(), routine: Routine.optional(), ai: AiChoice.optional() });
+const AiKey = z.object({ provider: AiChoice.shape.provider, key: z.string().trim().min(10).max(500).regex(/^[\x21-\x7e]+$/, "must not contain spaces").nullable() });
 const PushSub = z.object({
   endpoint: z.url().max(1000).refine((u) => u.startsWith("https://"), "endpoint must be https"),
   keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
@@ -130,7 +132,18 @@ async function route(req: Request, path: string): Promise<unknown> {
         await sql`update profile set timezone = ${b.timezone}, updated_at = now() where id = 1`;
       }
       if (b.reminders) await sql`update settings set reminders = ${sql.json(b.reminders as never)}, updated_at = now() where id = 1`;
+      if (b.routine) await sql`update settings set routine = ${sql.json(b.routine as never)}, updated_at = now() where id = 1`;
+      if (b.ai) await saveChoice(b.ai);
       return { ok: true };
+    }
+
+    case "GET /ai/options":
+      return await aiOptions();
+    case "POST /ai/key": {
+      const { provider, key } = parse(AiKey, body);
+      if (key) await saveKey(provider, key);
+      else await removeKey(provider);
+      return await aiOptions();
     }
 
     case "POST /push/subscribe": {

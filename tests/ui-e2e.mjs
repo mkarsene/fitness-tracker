@@ -49,13 +49,12 @@ try {
   await shot("onboarding-goal");
   await page.getByRole("radio", { name: "Both" }).click(); // auto-advances
   await page.getByRole("heading", { name: "About you" }).waitFor();
-  await page.getByLabel("What should Claude call you?").fill("Sam");
+  await page.getByLabel("What should your coach call you?").fill("Sam");
   await page.getByRole("button", { name: "Next" }).click();
   await page.getByRole("button", { name: "Next" }).click(); // body
   await page.getByRole("radio", { name: "Some walking" }).click(); // auto
   await page.getByRole("heading", { name: "How much can you do now?" }).waitFor();
   await page.getByRole("button", { name: "Next" }).click();
-  await page.getByRole("button", { name: "Next" }).click(); // training
   await page.getByLabel("Where do you buy food?").fill("Belgium");
   await page.getByRole("button", { name: "Pork" }).click();
   await shot("onboarding-food");
@@ -65,26 +64,32 @@ try {
   await page.getByRole("button", { name: "Accept plan" }).waitFor({ timeout: 60_000 });
   const ans = JSON.parse(db("select answers from profile"));
   if (ans.name !== "Sam" || !ans.diet_avoid.includes("Pork") || !ans.injuries.includes("Knee") || ans.activity !== "light") throw new Error("onboarding answers wrong: " + JSON.stringify(ans));
-  ok("onboarding (8 tap screens) → Claude plan proposed, answers stored");
+  ok("onboarding (7 tap screens) → Claude plan proposed, answers stored");
   await page.getByRole("button", { name: "Accept plan" }).click();
   await page.getByRole("button", { name: "I understand" }).click();
 
   // ---------- Home ----------
   await page.getByText("let's move.").waitFor();
-  await page.getByText(/Today's mission/).waitFor();
-  await page.waitForTimeout(800);
+  // Make today a training day, whatever weekday the test runs on.
+  const wd = new Date(new Date().toLocaleString("en-US", { timeZone: "Europe/Brussels" })).getDay();
+  db(`update settings set routine = jsonb_set(jsonb_set(routine, '{training_weekdays}', '[${wd}]'), '{rest_weekday}', '${(wd + 1) % 7}'); delete from daily_plans`);
+  await page.reload();
+  await page.getByText("Full body").waitFor();
+  await page.waitForTimeout(1500);
   await shot("home");
   ok("home: streak, level, rings, mission");
 
   // ---------- Workout ----------
   await page.getByRole("button", { name: /Today's mission/ }).click();
+  await page.getByText("Long stretch").waitFor();
+  await shot("workout-start");
   await page.getByRole("button", { name: "Let's go" }).click();
   const timer = page.locator(".countdown");
   const t1 = await timer.innerText();
   await page.waitForTimeout(2200);
-  if ((await timer.innerText()) === t1) throw new Error("warm-up countdown did not move");
+  if ((await timer.innerText()) === t1) throw new Error("stretch countdown did not move");
   await shot("workout-warmup");
-  for (let i = 0; i < 40; i++) {
+  for (let i = 0; i < 90; i++) {
     if (await page.getByRole("heading", { name: /Workout done/ }).isVisible()) break;
     for (const name of ["Skip warm-up", "Done", "Done early", "Skip rest", "Finish"]) {
       const b = page.getByRole("button", { name, exact: true });
@@ -105,6 +110,8 @@ try {
   const sets = db("select coalesce(sum(jsonb_array_length(e->'sets')),0) from workouts, jsonb_array_elements(entries) e where not deleted");
   if (Number(sets) < 8 || db("select effort from workouts limit 1") !== "6") throw new Error("workout not saved properly: sets=" + sets);
   if (await page.getByText(/XP/).count()) throw new Error("points are still shown");
+  if (!(Number(db("select kcal from workouts limit 1")) >= 0)) throw new Error("burned calories not saved");
+  if (db("select count(*) from workouts, jsonb_array_elements(entries) e where e->>'name' ilike '%stretch%'") !== "0") throw new Error("stretches must not be logged as exercises");
   ok(`timed workout → summary → ${sets} sets + effort saved, no points`);
 
   // ---------- Snap (live fake camera) ----------
@@ -120,6 +127,26 @@ try {
   await page.getByText("let's move.").or(page.getByText("Mission done.")).waitFor();
   if (db("select count(*) from meals where kcal = 520 and advice is not null") !== "1") throw new Error("snapped meal not saved");
   ok("snap: live camera → Claude reads plate → logged");
+
+  // ---------- Meals, shopping, prep ----------
+  await nav("Meals").click();
+  await page.getByRole("button", { name: /^I ate Eggs/ }).click();
+  await page.getByRole("button", { name: /^Undo Eggs/ }).waitFor();
+  await page.waitForTimeout(800);
+  await shot("meals-today");
+  if (db("select kcal from meals where not deleted and advice->>'menu_id' = 'breakfast'") !== "520") throw new Error("menu meal not logged");
+  await page.getByRole("button", { name: /^Undo Eggs/ }).click();
+  await page.getByRole("button", { name: /^I ate Eggs/ }).waitFor();
+  await page.getByRole("button", { name: "Shopping" }).click();
+  await page.getByRole("button", { name: /Next week/ }).click();
+  await page.getByRole("checkbox", { name: /Chicken breast 1\.6 kg/ }).click();
+  await page.getByText("1 of 15 in the basket").waitFor();
+  await shot("shopping");
+  await page.getByRole("button", { name: "Meal prep" }).click();
+  await page.getByText(/Pack 7 boxes of lunch/).waitFor();
+  await shot("prep");
+  await nav("Home").click();
+  ok("meals: tick + undo a menu meal, shopping list, meal prep");
 
   // ---------- Weigh-in ----------
   await page.getByRole("button", { name: "Weigh" }).click();
@@ -168,13 +195,49 @@ try {
   const saved = page.waitForResponse((r) => r.url().endsWith("/settings") && r.request().method() === "POST");
   await page.getByLabel("Workout").fill("07:30");
   if (!(await saved).ok()) throw new Error("saving reminders failed");
+  // Trip: travel mode without equipment, food by photo
+  const trips = page.getByRole("region", { name: "Trips" });
+  await trips.getByLabel("Last day").fill(new Date(Date.now() + 3 * 864e5).toISOString().slice(0, 10));
+  await trips.getByLabel(/Where/).fill("Canada");
+  await trips.getByRole("button", { name: "Add trip" }).click();
+  await trips.getByText("Canada").waitFor();
+  await shot("settings-trip");
+  await nav("Home").click();
+  await page.getByText(/Away in Canada until/).waitFor();
+  await shot("home-away");
+  await nav("Meals").click();
+  await page.getByRole("link", { name: "Snap a meal" }).waitFor();
+  await shot("meals-away");
+  await page.goto(APP + "/#/settings");
+  await trips.getByRole("button", { name: "Remove" }).click();
+  await trips.getByText("Canada").waitFor({ state: "detached" });
+  ok("trip: no-equipment mode + photo food, then removed");
+
+  // AI model and keys
+  const aiCard = page.getByRole("region", { name: "AI model" });
+  await aiCard.getByRole("button", { name: /ChatGPT/ }).click();
+  await aiCard.getByLabel(/API key/).fill("wrong-key-000000");
+  await aiCard.getByRole("button", { name: "Check and save key" }).click();
+  await aiCard.getByText(/did not accept this key/).waitFor();
+  await aiCard.getByLabel(/API key/).fill("openai-good-key-1234");
+  await aiCard.getByRole("button", { name: "Check and save key" }).click();
+  await aiCard.getByText(/ends in 1234/).waitFor();
+  await aiCard.getByRole("button", { name: "Use ChatGPT" }).click();
+  await aiCard.getByRole("button", { name: "ChatGPT ✓" }).waitFor();
+  await aiCard.scrollIntoViewIfNeeded();
+  await shot("settings-ai");
+  if (db("select ai->>'provider' from settings") !== "openai") throw new Error("AI choice not saved");
+  await aiCard.getByRole("button", { name: /Claude/ }).click();
+  await aiCard.getByRole("button", { name: "Use Claude" }).click();
+  await aiCard.getByRole("button", { name: "Claude ✓" }).waitFor();
+  ok("AI: wrong key refused, key saved in the app, provider switched");
   ok("you: progress, skills, 4-week grid · plan · settings");
 
   // ---------- Coach ----------
   await nav("Coach").click();
   await page.getByRole("button", { name: "How's my week?" }).click();
   await page.getByText(/Result:/).first().waitFor({ timeout: 30_000 });
-  await page.getByLabel("Message Claude").fill("LOGMEAL");
+  await page.getByLabel("Message your coach").fill("LOGMEAL");
   await page.getByRole("button", { name: "Send" }).click();
   await page.getByText(/^Logged/).waitFor({ timeout: 30_000 });
   await shot("coach");

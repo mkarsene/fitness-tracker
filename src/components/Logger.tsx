@@ -13,7 +13,7 @@ export function SkipSheet({ onSkip, onClose }: { onSkip: (r: string) => void; on
   const [reason, setReason] = useState("");
   return (
     <Sheet title="Skip today?" onClose={onClose}>
-      <p className="small muted">That's OK. Telling Claude why helps it plan tomorrow.</p>
+      <p className="small muted">That's OK. Telling your coach why helps it plan tomorrow.</p>
       <div className="grid2">
         {["No time", "Tired / sore", "Sick", "Pain or injury"].map((r) => <button key={r} className="chip" aria-pressed={reason === r} onClick={() => setReason(r)}>{r}</button>)}
       </div>
@@ -23,8 +23,9 @@ export function SkipSheet({ onSkip, onClose }: { onSkip: (r: string) => void; on
   );
 }
 
-export function Logger({ blocks, mode, existing, onClose }: { blocks: DailyBlock[]; mode: Mode; existing: Workout | null; onClose: () => void }) {
+export function Logger({ blocks: all, mode, existing, onClose }: { blocks: DailyBlock[]; mode: Mode; existing: Workout | null; onClose: () => void }) {
   const { save, today, progress } = useStore();
+  const blocks = all.filter((b) => b.kind !== "stretch");
   const [entries, setEntries] = useState<WorkoutEntry[]>(() => blocks.map((b) => {
     const v = variant(b, mode);
     const prev = existing?.entries.find((e) => e.ladder_id === b.ladder_id && e.name === v.name);
@@ -38,7 +39,7 @@ export function Logger({ blocks, mode, existing, onClose }: { blocks: DailyBlock
     };
   }));
   const [effort, setEffort] = useState(existing?.effort ?? 6);
-  const [minutes, setMinutes] = useState(existing?.duration_min ?? 20);
+  const [minutes, setMinutes] = useState(existing?.duration_min ?? 60);
   const [notes, setNotes] = useState(existing?.notes ?? "");
 
   const setSet = (i: number, j: number, v: number) => setEntries((es) => es.map((e, k) => (k === i ? { ...e, sets: e.sets.map((s, m) => (m === j ? v : s)) } : e)));

@@ -1,8 +1,9 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { computeProgress, fallbackDaily, localDate } from "../../supabase/functions/_shared/logic.ts";
+import { type CatchUp, catchUp, composeDay, DEFAULT_ROUTINE, strengthMinutes, tripOn } from "../../supabase/functions/_shared/routine.ts";
 import { api, ApiError, auth, setUnauthorizedHandler } from "./api.ts";
 import { local, type OutboxItem } from "./db.ts";
-import type { DailyRow, LogRow, LogTable, Progress, Snapshot } from "./types.ts";
+import type { DailyRow, LogRow, LogTable, Progress, Routine, Snapshot, Trip } from "./types.ts";
 
 interface Store {
   authed: boolean;
@@ -14,12 +15,16 @@ interface Store {
   today: string;
   progress: Progress | null;
   daily: DailyRow | null;
+  routine: Routine;
+  trip: Trip | null; // the trip you are on today
+  catchUp: CatchUp | null;
   login(token: string): Promise<void>;
   logout(all?: boolean): Promise<void>;
   sync(): Promise<void>;
   save(table: LogTable, row: LogRow): Promise<void>;
   setSnap(s: Snapshot): Promise<void>;
   runReview(force?: boolean): Promise<void>;
+  saveRoutine(r: Routine): Promise<void>;
 }
 
 const Ctx = createContext<Store | null>(null);
@@ -51,6 +56,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [lastError, setLastError] = useState<string | null>(null);
   const syncLock = useRef<Promise<void> | null>(null);
   const reviewTried = useRef<string | null>(null);
+  const tzTried = useRef<string | null>(null);
 
   const tz = snap?.profile?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const today = localDate(tz);
@@ -155,17 +161,43 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     return computeProgress(snap.active.plan.ladders, snap.active.baseline, snap.workouts, since);
   }, [snap, pending, tz]);
 
-  // Today's plan: Claude's if we have it, else the offline fallback.
+  const routine = snap?.routine ?? DEFAULT_ROUTINE;
+  const trip = tripOn(routine.trips, today);
+  const extra = useMemo(() => (snap ? catchUp(routine.trips, snap.meals, snap.workouts, today) : null), [snap, routine, today]);
+
+  /** Saves the week or a trip, then rebuilds today's session with it. */
+  const saveRoutine = useCallback(async (r: Routine) => {
+    await api("/settings", { routine: r });
+    await runReview(true).catch(() => undefined);
+    await setSnap(await api<Snapshot>("/bootstrap"));
+  }, [runReview, setSnap]);
+
+  // Follow the phone's time zone, so "today" is right while travelling.
+  const profileTz = snap?.profile?.timezone;
+  useEffect(() => {
+    const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (!online || !profileTz || profileTz === device || tzTried.current === device) return;
+    tzTried.current = device;
+    void (async () => {
+      await api("/settings", { timezone: device });
+      await sync();
+    })().catch(() => undefined);
+  }, [online, profileTz, sync]);
+
+  // Today's plan: the coach's if we have it, else the offline fallback.
   const daily = useMemo<DailyRow | null>(() => {
     if (!snap?.active || !progress) return null;
     if (snap.daily?.date === today) return snap.daily;
     return {
       date: today,
       generated_by: "offline",
-      plan: fallbackDaily(snap.active.plan, progress, snap.workouts, today,
-        online ? "Getting today's plan from Claude…" : "You're offline, so this is your standard plan."),
+      plan: composeDay(
+        fallbackDaily(snap.active.plan, progress, snap.workouts, today,
+          online ? "Getting today's plan from your coach…" : "You're offline, so this is your standard plan.", strengthMinutes(routine)),
+        { date: today, routine, plan: snap.active.plan, progress, catchUp: extra },
+      ),
     };
-  }, [snap, progress, today, online]);
+  }, [snap, progress, today, online, routine, extra]);
 
   // Ask for today's review once per day when online and it hasn't run yet.
   useEffect(() => {
@@ -174,6 +206,6 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     void runReview().catch(() => undefined);
   }, [online, snap, today, runReview]);
 
-  const value: Store = { authed, snap, online, syncing, pending, lastError, today, progress, daily, login, logout, sync, save, setSnap, runReview };
+  const value: Store = { authed, snap, online, syncing, pending, lastError, today, progress, daily, routine, trip, catchUp: extra, saveRoutine, login, logout, sync, save, setSnap, runReview };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

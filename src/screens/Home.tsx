@@ -2,10 +2,11 @@ import { useMemo, useState } from "react";
 import { Logger, SkipSheet } from "../components/Logger.tsx";
 import { FoodSheet, WeightSheet } from "../components/sheets.tsx";
 import { Flame, Icons, Ring, Sheet, Spark, Spinner } from "../components/ui.tsx";
+import { energy } from "../lib/energy.ts";
 import { rings, streak } from "../lib/gamify.ts";
 import { useStore } from "../lib/store.tsx";
 import type { Workout } from "../lib/types.ts";
-import { nowIso, uuid } from "../lib/util.ts";
+import { fmt, nowIso, shortDate, uuid } from "../lib/util.ts";
 import { PlanReview } from "./PlanReview.tsx";
 import { loadSavedSession, SessionPlayer } from "./SessionPlayer.tsx";
 
@@ -14,8 +15,9 @@ const firstSentence = (t: string) => (t.match(/^.*?[.!?](\s|$)/)?.[0] ?? t).trim
 const CAT: Record<string, string> = { pull: "Pull", push: "Push", legs: "Legs", core: "Core" };
 
 export function Home() {
-  const { snap, daily, today, save } = useStore();
-  const [mode, setMode] = useState<Mode>(() => (localStorage.getItem("fit.mode") as Mode) || "home");
+  const { snap, daily, today, save, trip, catchUp } = useStore();
+  const [stored, setMode] = useState<Mode>(() => (localStorage.getItem("fit.mode") as Mode) || "home");
+  const mode: Mode = trip ? "travel" : stored; // no equipment on a trip
   const [sheet, setSheet] = useState<null | "food" | "weight" | "skip" | "log" | "plan" | "mode">(null);
   const [playing, setPlaying] = useState(false);
 
@@ -29,9 +31,11 @@ export function Home() {
   const st = streak(snap, today);
   const name = snap.profile?.answers.name?.trim();
   const cats = [...new Set(plan.blocks.map((b) => CAT[snap.active!.plan.ladders.find((l) => l.id === b.ladder_id)?.category ?? ""] ?? "").filter(Boolean))];
-  const title = plan.session_type === "rest" ? "Rest day" : plan.session_type === "recovery" ? "Easy recovery" : cats.length >= 4 ? "Full body" : cats.join(" + ") || "Workout";
+  const title = plan.session_type === "rest" ? "Rest day" : plan.session_type === "recovery" ? "Stretch + cardio" : cats.length >= 4 ? "Full body" : cats.join(" + ") || "Workout";
   const resumable = !!loadSavedSession(today);
   const hasBlocks = plan.blocks.length > 0;
+
+  const e = energy(snap, plan, today);
 
   const pickMode = (m: Mode) => {
     setMode(m);
@@ -73,11 +77,29 @@ export function Home() {
 
       {snap.proposed && (
         <button className="banner row" style={{ border: 0, textAlign: "left", cursor: "pointer" }} onClick={() => setSheet("plan")}>
-          <Spark /> <span className="grow">New plan from Claude. Tap to review.</span>
+          <Spark /> <span className="grow">New plan from your coach. Tap to review.</span>
         </button>
       )}
 
-      {done ? (
+      {trip && (
+        <a className="banner info" href="#/settings" style={{ textDecoration: "none" }}>
+          Away{trip.place ? ` in ${trip.place}` : ""} until {shortDate(trip.end)}: no equipment. Snap everything you eat.
+        </a>
+      )}
+      {catchUp && (
+        <div className="banner">
+          You ate about {fmt(catchUp.excess_kcal)} kcal over plan while away. Sessions are harder for now: {catchUp.sessions_left} of {catchUp.sessions_total} left.
+        </div>
+      )}
+
+      {plan.session_type === "rest" && !done ? (
+        <div className="mission rest" style={{ cursor: "default" }}>
+          <span className="blob2" />
+          <div className="eyebrow" style={{ color: "var(--text)" }}>Today</div>
+          <div className="title">Rest day</div>
+          <div className="small">No workout. Eat your meals, sleep well.</div>
+        </div>
+      ) : done ? (
         <div className="mission done">
           <span className="blob1" />
           <div className="eyebrow" style={{ color: "#fff" }}>Today's mission</div>
@@ -110,11 +132,22 @@ export function Home() {
         </button>
       )}
 
+      <section className="card stack" aria-label="Calories today">
+        <div className="stats">
+          <div><b>{fmt(Math.max(0, e.left))}</b><span className="tiny muted">kcal left to eat</span></div>
+          <div><b>{fmt(e.workout)}</b><span className="tiny muted">{e.workoutDone || plan.session_type === "rest" || skipped ? "burned training" : "to burn training"}</span></div>
+          <div><b style={{ color: e.deficit > 0 ? "#3F8F12" : "var(--danger)" }}>{e.deficit > 0 ? "−" : "+"}{fmt(Math.abs(e.deficit))}</b><span className="tiny muted">{e.deficit > 0 ? "deficit today" : "over today"}</span></div>
+        </div>
+        {e.deficit <= 0 && <div className="banner error">No deficit today: you'd eat {fmt(-e.deficit)} kcal more than you burn. A brisk walk helps.</div>}
+        {e.deficit > 1000 && <div className="banner">That's a big deficit. If you feel weak or dizzy, eat more and talk to a doctor.</div>}
+        <p className="tiny muted">Estimate: you burn about {fmt(e.burn)} kcal today and eat {fmt(Math.max(e.target, e.eaten))}.</p>
+      </section>
+
       <div className="tip"><Spark /><span>{firstSentence(plan.note)}</span></div>
 
       {hasBlocks && !done && !skipped && (
         <div className="row" style={{ justifyContent: "center", gap: 4, flexWrap: "wrap" }}>
-          <button className="btn ghost small" onClick={() => setSheet("mode")}>{mode === "home" ? "No equipment?" : "With equipment"}</button>
+          {!trip && <button className="btn ghost small" onClick={() => setSheet("mode")}>{mode === "home" ? "No equipment?" : "With equipment"}</button>}
           <button className="btn ghost small" onClick={() => setSheet("log")}>Log without timer</button>
           <button className="btn ghost small" onClick={() => setSheet("skip")}>Skip today</button>
         </div>
@@ -131,7 +164,7 @@ export function Home() {
       {sheet === "mode" && (
         <Sheet title="Where are you training?" onClose={() => setSheet(null)}>
           <button className="tile" style={{ background: "var(--violet-2)" }} aria-pressed={mode === "home"} onClick={() => pickMode("home")}>
-            <span className="ico" style={{ background: "var(--violet)", color: "#fff" }}>{Icons.today(26)}</span>Home: bar + bands</button>
+            <span className="ico" style={{ background: "var(--violet)", color: "#fff" }}>{Icons.today(26)}</span>Home: bar, bands, rings</button>
           <button className="tile" style={{ background: "#FFE9D6" }} aria-pressed={mode === "travel"} onClick={() => pickMode("travel")}>
             <span className="ico" style={{ background: "var(--flame)", color: "#fff" }}>{Icons.spark(24)}</span>Anywhere: no equipment</button>
           <p className="tiny muted center">No-equipment sessions don't count toward level-ups.</p>

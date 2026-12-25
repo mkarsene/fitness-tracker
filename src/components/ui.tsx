@@ -19,7 +19,7 @@ export const Icons = {
   cloudOff: (s?: number) => icon(<><path d="M3 3l18 18" /><path d="M8 8a5 5 0 0 0-2 9h11" /><path d="M12 6a5 5 0 0 1 7 6" /></>, s),
 };
 
-export const ROUTES = ["home", "snap", "coach", "you", "plan", "settings"] as const;
+export const ROUTES = ["home", "meals", "snap", "coach", "you", "plan", "settings"] as const;
 export type Tab = (typeof ROUTES)[number];
 
 export function TabBar({ current }: { current: Tab }) {
@@ -28,10 +28,12 @@ export function TabBar({ current }: { current: Tab }) {
       <a href="#/home" aria-current={current === "home" ? "page" : undefined}>
         <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z" fill="currentColor" /></svg>Home
       </a>
+      <a href="#/meals" aria-current={current === "meals" ? "page" : undefined}>{Icons.food(26)}Meals</a>
       <a href="#/snap" className="snap" aria-label="Snap your food">{Icons.camera(32)}</a>
       <a href="#/coach" aria-current={current === "coach" ? "page" : undefined}>
         <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z" fill={current === "coach" ? "currentColor" : "none"} stroke="currentColor" strokeWidth="2.2" strokeLinejoin="round" /></svg>Coach
       </a>
+      <a href="#/you" aria-current={current === "you" ? "page" : undefined}>{Icons.progress(26)}You</a>
     </nav>
   );
 }

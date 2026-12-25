@@ -1,9 +1,10 @@
 // Runs every 5 minutes (pg_cron -> cron Edge Function).
 import { sql } from "./db.ts";
-import { getPlan, getProfile, getSettings } from "./data.ts";
+import { getPlan, getProfile, getRoutine, getSettings } from "./data.ts";
 import { dailyReview, generatePlan } from "./features.ts";
 import { localDate, localTime, minutes, weekday } from "./logic.ts";
 import { sendPush } from "./push.ts";
+import { dayKind, MENU_TOTALS, tripOn } from "./routine.ts";
 
 const WINDOW_MIN = 15; // send a reminder if we are within 15 min after its time
 
@@ -41,7 +42,7 @@ export async function tick(at: Date = new Date()) {
       try {
         await generatePlan("checkin", null);
         log.push("weekly check-in proposed");
-        if (r.enabled) await safePush({ title: "Weekly check-in ready", body: "Claude reviewed your week. Open the app to review the updated plan.", url: "/#/today", tag: "checkin" }, log);
+        if (r.enabled) await safePush({ title: "Weekly check-in ready", body: "Your coach reviewed your week. Open the app to review the updated plan.", url: "/#/today", tag: "checkin" }, log);
       } catch (e) {
         log.push(`check-in failed: ${(e as Error).message}`);
       }
@@ -51,19 +52,21 @@ export async function tick(at: Date = new Date()) {
   // 3) Reminders.
   if (r.enabled) {
     const [{ n: workedOut }] = await sql`select count(*)::int as n from workouts where date = ${today} and not deleted`;
-    const daily = await sql`select plan->>'session_type' as t from daily_plans where date = ${today}`;
-    const trainingToday = daily[0]?.t ? daily[0].t !== "rest" : !!active?.plan.schedule.training_weekdays.includes(weekday(today));
+    const routine = await getRoutine();
+    const kind = dayKind(today, routine);
+    const away = tripOn(routine.trips, today);
+    const [day] = await sql`select (plan->>'duration_min')::int as min from daily_plans where date = ${today}`;
 
     if (r.workout && due(now, r.workout) && sent.workout !== today) {
       markSent.workout = today;
-      if (trainingToday && !workedOut) await safePush({ title: "Time to train 💪", body: "Today's session is ready. It's short. Let's go.", url: "/#/today", tag: "workout" }, log);
+      if (active && kind !== "rest" && !workedOut) await safePush({ title: kind === "training" ? "Calisthenics today 💪" : "Stretch + cardio today 🧘", body: `${day?.min ?? routine.session_minutes} min${away ? ", no equipment needed" : ""}. Food today: ${MENU_TOTALS.kcal} kcal${away ? ", snap what you eat" : ", your 4 meals"}.`, url: "/#/today", tag: "workout" }, log);
     }
     for (const [i, t] of r.meals.entries()) {
       const key = `meal${i}`;
       if (due(now, t) && sent[key] !== today) {
         markSent[key] = today;
         const [{ n }] = await sql`select count(*)::int as n from meals where not deleted and created_at > now() - interval '90 minutes'`;
-        if (!n) await safePush({ title: "Meal time 🍽️", body: "Not sure what to eat? Ask Claude, and log what you ate.", url: "/#/food", tag: "meal" }, log);
+        if (!n) await safePush({ title: "Meal time 🍽️", body: away ? "Snap a photo of your plate to log it." : "Tick off your meal from the menu.", url: away ? "/#/snap" : "/#/meals", tag: "meal" }, log);
       }
     }
     if (r.weigh_in && weekday(today) === r.weigh_in.weekday && due(now, r.weigh_in.time) && sent.weigh_in !== today) {

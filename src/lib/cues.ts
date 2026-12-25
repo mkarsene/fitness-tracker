@@ -19,18 +19,31 @@ export function saveCuePrefs(p: CuePrefs) {
 
 let ctx: AudioContext | null = null;
 
-export function unlock() {
+/**
+ * Lets the user's music keep playing: "ambient" sound mixes with other apps instead of pausing them
+ * (iOS 16.4+; other browsers already mix). iOS may still lower the music while the voice speaks.
+ */
+function mixWithMusic() {
+  const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = "ambient";
+}
+
+export function unlock(p: CuePrefs) {
   try {
-    ctx ??= new AudioContext();
-    if (ctx.state === "suspended") void ctx.resume();
+    mixWithMusic(); // must come before any sound
+    if (p.beep) {
+      ctx ??= new AudioContext();
+      if (ctx.state !== "running") void ctx.resume();
+    }
     // iOS: a silent utterance inside the tap enables later speech.
-    if ("speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    if (p.voice && "speechSynthesis" in window) speechSynthesis.speak(new SpeechSynthesisUtterance(""));
   } catch { /* no audio */ }
 }
 
 export function beep(p: CuePrefs, kind: "tick" | "go" | "end" = "tick") {
   if (!p.beep || !ctx) return;
   try {
+    if (ctx.state !== "running") void ctx.resume(); // e.g. after a phone call
     const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = "sine";
     o.frequency.value = kind === "tick" ? 660 : kind === "go" ? 990 : 520;

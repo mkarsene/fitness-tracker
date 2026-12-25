@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Icons, Sheet, Spinner } from "../components/ui.tsx";
+import { AiSettings, TripSettings, WeekSettings } from "../components/RoutineSettings.tsx";
 import { api } from "../lib/api.ts";
 import { useStore } from "../lib/store.tsx";
 import type { Reminders, Snapshot } from "../lib/types.ts";
@@ -88,6 +89,10 @@ export function Settings({ onEditProfile }: { onEditProfile: () => void }) {
         <h1 style={{ fontSize: 28 }}>Settings</h1>
       </div>
 
+      <TripSettings />
+      <WeekSettings />
+      <AiSettings />
+
       <section className="card stack" aria-label="Reminders">
         <div className="between"><h2>Reminders</h2>{savedMsg && <span className="tiny muted">{savedMsg}</span>}</div>
 
@@ -167,10 +172,10 @@ function ReplanSheet({ onClose }: { onClose: () => void }) {
   const [err, setErr] = useState<string | null>(null);
   return (
     <Sheet title="Re-plan now" onClose={onClose}>
-      <p className="small muted">Claude looks at your progress and proposes an updated plan. You review it before anything changes.</p>
+      <p className="small muted">Your coach looks at your progress and proposes an updated plan. You review it before anything changes.</p>
       <label className="field">Anything to change? (optional)<textarea className="input" rows={3} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. sessions feel too easy, I'm travelling for 2 weeks" /></label>
       {err && <div className="banner error">{err}</div>}
-      {busy ? <Spinner label="Claude is working on it… (up to a minute or two)" /> : (
+      {busy ? <Spinner label="Your coach is working on it… (up to a minute or two)" /> : (
         <button className="btn primary block" onClick={async () => {
           setBusy(true);
           setErr(null);

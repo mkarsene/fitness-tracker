@@ -258,6 +258,77 @@ await test("logging through chat saves validated rows and can be undone", async 
   const old = await call("/chat", { message: "LOGOLD" });
   assert.match(old.body.message.content, /^ERROR .*date must be between/);
 });
+const { execSync: sh } = await import("node:child_process");
+await test("AI keys: set, checked, hidden and removable", async () => {
+  let r = await call("/ai/options");
+  assert.deepEqual(r.body.providers.map((p) => [p.id, p.key]), [["claude", "server"], ["openai", null], ["gemini", null]]);
+  assert.equal((await call("/ai/options", undefined, null)).status, 401);
+  assert.equal((await call("/ai/key", { provider: "openai", key: "openai-good-key-1234" }, null)).status, 401);
+  assert.equal((await call("/settings", { ai: { provider: "openai", model: null } })).status, 400, "no key yet");
+  for (const provider of ["openai", "gemini"]) {
+    r = await call("/ai/key", { provider, key: "wrong-key-000000" });
+    assert.equal(r.status, 400);
+    assert.match(r.body.error, /did not accept this key/);
+  }
+  r = await call("/ai/key", { provider: "openai", key: " openai-good-key-1234 " });
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const o = r.body.providers.find((p) => p.id === "openai");
+  assert.deepEqual([o.key, o.key_hint, o.models.map((m) => m.id)], ["app", "1234", ["gpt-6.2-sol", "gpt-6.1-terra"]]);
+  assert.ok(!JSON.stringify(r.body).includes("openai-good"), "key never comes back");
+  assert.ok(!JSON.stringify((await call("/bootstrap")).body).includes("good-key"));
+  r = await call("/ai/key", { provider: "openai", key: "wrong-key-000000" });
+  assert.equal(r.status, 400);
+  assert.equal((await call("/ai/options")).body.providers[1].key_hint, "1234", "a wrong key does not replace a good one");
+  assert.equal((await call("/ai/key", { provider: "gemini", key: "gemini-good-key-5678" })).status, 200);
+});
+for (const [provider, model] of [["openai", "gpt-6.1-terra"], ["gemini", "gemini-3.8-pro"]]) {
+  await test(`${provider}: photo, daily plan and coach chat`, async () => {
+    assert.equal((await call("/settings", { ai: { provider, model } })).status, 200);
+    const jpeg = Buffer.from("ffd8ffe000104a46494600010100000100010000ffd9", "hex").toString("base64");
+    const s = await call("/meal/scan", { meal_type: "lunch", text: "", image: { media_type: "image/jpeg", data: jpeg } });
+    assert.equal(s.status, 200, JSON.stringify(s.body));
+    assert.equal(s.body.kcal, 520);
+    const sent = JSON.stringify(mockRequests().at(-1));
+    assert.ok(sent.includes(jpeg) && sent.includes(model));
+    const c = await call("/chat", { message: "How is my weight going?" });
+    assert.equal(c.status, 200, JSON.stringify(c.body));
+    assert.match(c.body.message.content, /^Result: .*88\.8/);
+    const d = await call("/daily/review", { force: true });
+    assert.equal(d.body.generated_by, "claude", "not the fallback");
+  });
+}
+await test("removing the key in use gives a clear error; Claude works again", async () => {
+  await call("/ai/key", { provider: "gemini", key: null });
+  const r = await call("/chat", { message: "hi" });
+  assert.equal(r.status, 503);
+  assert.match(r.body.error, /No Gemini API key/);
+  assert.equal((await call("/settings", { ai: { provider: "claude", model: null } })).status, 200);
+});
+await test("coach cannot read the stored keys", async () => {
+  if (process.env.SQL_CMD) assert.throws(() => sh(`${process.env.SQL_CMD} -c "set role coach_reader; select * from vault.decrypted_secrets"`, { stdio: "pipe" }), /permission denied/);
+});
+await test("routine: fixed menu, week and trips", async () => {
+  const day = (n) => future(n), wd = new Date(day(0) + "T00:00:00Z").getUTCDay(), next = (wd + 1) % 7;
+  const base = { training_weekdays: [wd], rest_weekday: next, session_minutes: 60, trips: [] };
+  assert.equal((await call("/settings", { routine: { ...base, rest_weekday: wd } })).status, 400);
+  assert.equal((await call("/settings", { routine: { ...base, trips: [{ start: day(3), end: day(1), place: "" }] } })).status, 400);
+  assert.equal((await call("/settings", { routine: base })).status, 200);
+  let d = (await call("/daily/review", { force: true })).body.plan;
+  assert.ok(d.duration_min <= 60);
+  assert.equal(d.blocks[0].kind, "stretch");
+  assert.equal(d.blocks.at(-1).kind, "stretch");
+  assert.ok(d.blocks.some((b) => b.kind === "strength") && d.blocks.some((b) => b.kind === "cardio"));
+  assert.ok(Math.abs(d.food.kcal - 2000) <= 20);
+  const b = (await call("/bootstrap")).body;
+  assert.equal(b.active.plan.meal_plan.meals.length, 4);
+  assert.deepEqual(b.routine, base);
+  await call("/settings", { routine: { ...base, training_weekdays: [next], rest_weekday: wd } });
+  d = (await call("/daily/review", { force: true })).body.plan;
+  assert.deepEqual([d.session_type, d.blocks.length], ["rest", 0]);
+  await call("/settings", { routine: { ...base, trips: [{ start: day(-1), end: day(2), place: "Test" }] } });
+  d = (await call("/daily/review", { force: true })).body.plan;
+  assert.match(d.food.focus, /snap a photo/);
+});
 await test("chat can be cleared", async () => {
   await call("/chat/clear", {});
   assert.equal((await call("/chat")).body.messages.length, 0);
